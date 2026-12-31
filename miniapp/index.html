@@ -12,11 +12,11 @@
 @media(prefers-color-scheme:dark){:root{--bg:var(--tg-theme-bg-color,#15121b);--panel:var(--tg-theme-secondary-bg-color,#25202e);--text:var(--tg-theme-text-color,#f8eef9);--muted:var(--tg-theme-hint-color,#b8aabf)}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}button{font:inherit;color:inherit;cursor:pointer}header,main{max-width:680px;margin:auto;padding:16px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:max(18px,env(safe-area-inset-top))}header strong{font-size:19px}main{padding-bottom:calc(100px + env(safe-area-inset-bottom));display:grid;gap:12px}h1,h2,p{margin:0}h1{font-size:27px;line-height:1.2}h2{font-size:17px}p,small{color:var(--muted)}.card{padding:16px;border-radius:20px;background:var(--panel);display:grid;gap:8px}.hero{text-align:center;padding:25px 16px}.heart{font-size:36px;color:var(--accent)}.big{font-size:36px;font-weight:750;line-height:1.1}.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{border:0;text-align:left;min-height:100px}.tile strong{font-size:18px}.bar{height:8px;border-radius:20px;background:var(--bg);overflow:hidden}.bar div{height:100%;background:var(--accent);border-radius:20px}.tag{font-size:12px;font-weight:600;color:var(--muted)}.action{border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);padding:10px 14px}.iconbtn{border:0;background:var(--panel);border-radius:12px;padding:8px 12px}.row{display:flex;justify-content:space-between;gap:8px;align-items:center}.tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs .selected{background:var(--accent);color:var(--on-accent)}nav{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid color-mix(in srgb,var(--muted) 20%,transparent);display:flex;justify-content:center;padding:7px 3px calc(7px + env(safe-area-inset-bottom));z-index:5}nav button{min-width:0;width:20%;max-width:136px;display:grid;justify-items:center;gap:2px;background:none;border:0;color:var(--muted);font-size:11px;padding:6px 1px}nav button span{font-size:22px}nav button[aria-current=page]{color:var(--accent);font-weight:750}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.5;cursor:default}
 
-.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.calendar small{padding:4px 0}.day{position:relative;min-height:42px;border:0;border-radius:10px;background:transparent;padding:4px 0 11px}.day.today{outline:1px solid var(--accent)}.day.chosen{background:var(--accent);color:var(--on-accent)}.day.has-events:after{content:'';position:absolute;bottom:5px;left:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:currentColor}dialog{border:0;border-radius:20px;padding:18px;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--panel);color:var(--text)}dialog::backdrop{background:#0007}dialog form,dialog label{display:grid;gap:6px}dialog form{gap:12px}dialog input,dialog textarea,dialog select{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--muted);border-radius:10px;padding:10px}dialog textarea{min-height:80px;resize:vertical}.form-error{color:var(--text);font-size:14px}.form-actions{display:flex;gap:8px;justify-content:flex-end}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.calendar small{padding:4px 0}.day{position:relative;min-height:42px;border:0;border-radius:10px;background:transparent;padding:4px 0 11px}.day.today{outline:1px solid var(--accent)}.day.chosen{background:var(--accent);color:var(--on-accent)}.day.has-events:after{content:'';position:absolute;bottom:5px;left:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:currentColor}dialog{border:0;border-radius:20px;padding:18px;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--panel);color:var(--text)}dialog::backdrop{background:#0007}dialog form,dialog label{display:grid;gap:6px}dialog form{gap:12px}dialog input,dialog textarea,dialog select{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--muted);border-radius:10px;padding:10px}dialog input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}dialog textarea{min-height:80px;resize:vertical}.form-error{color:var(--text);font-size:14px}.form-actions{display:flex;gap:8px;justify-content:flex-end}
 </style>
 </head>
 <body>
-<header><strong>♡ Планы на двоих</strong><button class="iconbtn" id="refresh" aria-label="Обновить">↻</button></header>
+<header><strong>♡ Планы на двоих</strong><div class="row"><button class="iconbtn" id="settings" aria-label="Настройки">⚙</button><button class="iconbtn" id="refresh" aria-label="Обновить">↻</button></div></header>
 <main id="content" aria-live="polite"></main>
 <nav id="nav" aria-label="Разделы"></nav>
 <script type="module">
@@ -220,6 +220,57 @@ function giftCard(g){
   if(state)n.append(btn('Снять тайную отметку',()=>set('clear')));
   return n;
 }
+function settingsForm(scope){
+  if(loading||data?.state!=='ready')return;
+  const dialog=el('dialog'),form=el('form'),status=el('p','form-error'),fields={};
+  status.setAttribute('role','alert');form.append(el('h2','',scope==='personal'?'Личные настройки':'Настройки пары'));
+  const version=scope==='personal'?data.me.version:data.pair.version,pairId=data.pair.id;
+  function field(key,label,type,value,choices=[]){
+    const wrapper=el('label'),control=el(type==='select'?'select':'input');wrapper.append(el('span','',label));
+    if(type==='select'){
+      if(!choices.some(([v])=>v===value))choices.unshift([value,value]);
+      for(const [v,t] of choices){const option=el('option','',t);option.value=v;control.append(option)}
+    }else control.type=type;
+    if(type==='checkbox')control.checked=!!value;else control.value=value??'';
+    wrapper.append(control);form.append(wrapper);fields[key]=control;return control;
+  }
+  if(scope==='personal'){
+    field('name','Имя для партнёра (пусто — имя Telegram)','text',data.me.display_name).maxLength=32;
+    field('quiet','Уведомления без звука','checkbox',data.me.quiet);
+    field('news','Получать новости бота','checkbox',data.me.news);
+    field('widgets','Интерактивные карточки в боте','checkbox',data.me.widgets);
+  }else{
+    form.append(el('small','','Общие настройки действуют для обоих партнёров. При смене валюты суммы не пересчитываются.'));
+    field('tz','Часовой пояс','select',data.pair.tz,[['Europe/Kaliningrad','Калининград'],['Europe/Moscow','Москва'],['Europe/Samara','Самара'],['Asia/Yekaterinburg','Екатеринбург'],['Asia/Novosibirsk','Новосибирск'],['Asia/Vladivostok','Владивосток'],['Europe/Minsk','Минск'],['Europe/Kyiv','Киев'],['Asia/Almaty','Алматы'],['Europe/Amsterdam','Амстердам / Берлин'],['Europe/London','Лондон'],['UTC','UTC']]);
+    field('currency','Валюта','select',data.pair.currency,['₽','€','$','₴','Br','₸','zł'].map(x=>[x,x]));
+    field('hour','Час напоминаний','select',String(data.pair.remind_hour),Array.from({length:24},(_,i)=>[String(i),String(i).padStart(2,'0')+':00']));
+    field('days','За сколько дней напоминать (0 — в день события)','text',(data.pair.remind_days||[]).join(', ')).placeholder='7, 1, 0';
+  }
+  const actions=el('div','form-actions'),cancel=btn('Отмена',()=>dialog.close()),save=el('button','action','Сохранить');save.type='submit';actions.append(cancel,save);form.append(status,actions);dialog.append(form);document.body.append(dialog);
+  let busy=false,uncertain=false;dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault()});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();if(busy||loading||uncertain)return;
+    const settings={scope,version};
+    for(const [k,f] of Object.entries(fields))settings[k]=f.type==='checkbox'?f.checked:f.value;
+    if(scope==='pair'){
+      const raw=settings.days.trim();if(raw&&!/^\d{1,2}(?:\s*,\s*\d{1,2})*$/.test(raw)){status.textContent='Укажи дни через запятую, от 0 до 30.';return}
+      settings.days=raw?raw.split(',').map(Number):[];settings.hour=Number(settings.hour);
+      if(settings.days.some(d=>d<0||d>30)){status.textContent='Допустимые дни: от 0 до 30.';return}
+      if(settings.currency!==data.pair.currency&&!window.confirm('Изменится обозначение валюты для всей пары, без пересчёта сумм. Продолжить?'))return;
+    }
+    busy=true;loading=true;cancel.disabled=true;save.disabled=true;for(const f of Object.values(fields))f.disabled=true;status.textContent='Сохраняем…';
+    try{
+      const response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,action:'settings',expectedCouple:pairId,settings}),cache:'no-store',credentials:'omit',redirect:'error'});
+      if(response.status===400){status.textContent='Проверь имя и параметры настроек.';return}
+      if(response.status===409){status.textContent='Настройки уже изменились. Закрой форму и обнови данные.';uncertain=true;return}
+      if(response.status===401||response.status===403){status.textContent='Доступ истёк. Открой приложение снова.';uncertain=true;return}
+      if(!response.ok)throw Error('save');
+      const value=await response.json();if(value.state!=='ready')throw Error('save');data=value;error='';if(scope==='pair'){month='';selectedDay=''}dialog.close();
+    }catch{status.textContent='Результат не подтверждён. Закрой форму и обнови данные.';uncertain=true}
+    finally{busy=false;loading=false;cancel.disabled=false;save.disabled=uncertain;for(const f of Object.values(fields))f.disabled=false;render()}
+  });
+  dialog.showModal();
+}
 function giftLink(g){if(!g.url)return [];try{const u=new URL(g.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return [];return [btn('Открыть ссылку',()=>tg?.openLink(u.href))]}catch{return []}}
 function render(){
   root.replaceChildren();nav.replaceChildren();refresh.disabled=loading;
@@ -231,6 +282,8 @@ function render(){
   }
   for(const [key,icon,label] of sections){const b=btn('',()=>go(key),'');b.append(el('span','',icon),el('div','',label));if(page===key)b.setAttribute('aria-current','page');nav.append(b)}
   if(error)root.append(empty(error));
+  if(data.notification==='failed')root.append(empty('Изменения сохранены, но уведомление партнёру не доставлено.'));
+  if(page==='settings'){root.append(title('Настройки'),card(el('h2','','Личные'),el('p','',data.me.name),btn('Изменить личные настройки',()=>settingsForm('personal'),'action')),card(el('h2','','Для пары'),el('p','',data.pair.currency+' · '+data.pair.tz),btn('Изменить настройки пары',()=>settingsForm('pair'),'action')),card(btn('Поддержка',()=>tg?.openTelegramLink('https://t.me/KucherAgent')),btn('Открыть бота',()=>tg?.openTelegramLink('https://t.me/PlansForTwoBot'))));return}
   if(page==='home'){
     const hero=card(el('div','heart','♡'),el('h1','',data.members.map(m=>m.name).join(' и ')));
     hero.classList.add('hero');const rel=data.events.filter(e=>e.kind==='relationship'&&e.event_date<=data.pair.today).sort((a,b)=>a.event_date.localeCompare(b.event_date))[0];
@@ -244,9 +297,9 @@ function render(){
   else if(page==='goals'){root.append(title('Наши цели'),btn('+ Новая цель',()=>createRecord('create_goal'),'action'),...(data.goals.length?data.goals.map(goalCard):[empty('Пока нет целей')]));}
   else if(page==='wishes'){root.append(title('Хочу сходить'),btn('+ Добавить место',()=>createRecord('create_wish'),'action'),...(data.wishes.length?data.wishes.map(wishCard):[empty('Пока нет мест')]));}
   else if(page==='gifts'){root.append(title('Желания и подарки'));const tabs=el('div','tabs');for(const [id,label] of [['mine','Мои'],['partner','Партнёра']])tabs.append(btn(label,()=>{giftTab=id;render()},'iconbtn'+(giftTab===id?' selected':'')));root.append(tabs);if(giftTab==='mine')root.append(btn('+ Моё желание',()=>createRecord('create_gift'),'action'));const gifts=data.gifts.filter(g=>(g.owner_id===data.me.id)===(giftTab==='mine'));root.append(...(gifts.length?gifts.map(giftCard):[empty('В этом списке пока ничего нет')]));}
-  root.append(el('small','','Тестовая версия · настройки и часть действий пока в боте.'));
+  root.append(el('small','','Тестовая версия · часть действий пока в боте.'));
 }
 async function load(){if(loading)return;error='';if(!tg?.initData){data=null;error='Запусти Mini App из Telegram.';render();return}loading=true;render();try{const res=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData}),cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok){if(res.status===401)throw new Error('Сессия истекла. Закрой Mini App и открой снова.');throw new Error('Сервис временно недоступен.')}const value=await res.json();if(!['ready','no_pair'].includes(value.state))throw new Error('Не удалось получить данные.');data=value;}catch(e){data=null;error=e.message||'Проверь подключение к интернету.'}finally{loading=false;render()}}
-refresh.addEventListener('click',load);load();
+document.querySelector('#settings').addEventListener('click',()=>{if(!loading&&data?.state==='ready')go('settings')});refresh.addEventListener('click',load);load();
 </script>
 </body></html>
