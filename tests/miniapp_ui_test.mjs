@@ -1,0 +1,68 @@
+// Browser UI smoke tests using only synthetic data and mocked Telegram/API.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.MINIAPP_PLAYWRIGHT_PATH || 'playwright');
+const html=await readFile(new URL('../miniapp/index.html',import.meta.url),'utf8');
+const fixture={state:'ready',me:{id:'1',name:'A'},pair:{id:'test',today:'2027-01-01',currency:'₽',tz:'UTC'},members:[{id:'1',name:'Аня'},{id:'2',name:'Саша'}],events:[
+ {id:'1',kind:'relationship',title:'Начало отношений',event_date:'2026-03-01',yearly:true,version:'v',delete_version:'1'},
+ {id:'2',kind:'date',title:'Свидание',event_date:'2027-01-02',event_time:'19:30',version:'v',delete_version:'2'},
+ {id:'3',kind:'important',title:'Важная встреча',event_date:'2027-01-03',version:'v',delete_version:'3'},
+ {id:'4',kind:'trip',title:'Поездка',event_date:'2027-01-04',version:'v',delete_version:'4'}
+],goals:[
+ {id:'1',title:'Автомобиль',target:'500000.25',saved:'120000.10',emoji:'🚗',version:'1',archived:false},
+ {id:'2',title:'Отпуск',target:'100000',saved:'110000',version:'2',archived:false},
+ {id:'3',title:'Третья цель',target:'50',saved:'0',version:'3',archived:false},
+ {id:'4',title:'Архивная цель',target:'100',saved:'0',version:'4',archived:true}
+],wishes:[],gifts:[]};
+const browser=await chromium.launch({headless:true});
+try{
+ for(const width of [320,390,680]){
+  const page=await browser.newPage({viewport:{width,height:800},deviceScaleFactor:1});
+  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+  let snapshot=structuredClone(fixture);
+  await page.route('**/*',async route=>{
+   const url=route.request().url();
+   if(url==='https://miniapp.test/')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
+   if(url==='https://telegram.org/js/telegram-web-app.js')return route.fulfill({contentType:'application/javascript',body:"window.Telegram={WebApp:{initData:'test-only',colorScheme:'dark',ready(){},expand(){},onEvent(name,fn){window.themeCallback=fn}}};"});
+   if(url==='https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp')return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(snapshot)});
+   return route.abort();
+  });
+  await page.goto('https://miniapp.test/');
+  await page.locator('.home-event').first().waitFor();
+  assert.equal(await page.locator('.home-event').count(),3);
+  assert.equal(await page.locator('#content button').filter({hasText:/^(Изменить|Удалить)$/}).count(),0);
+  assert.match(await page.locator('.home-event').first().innerText(),/Свидание/);
+  assert.match(await page.locator('.home-event').first().innerText(),/Завтра/);
+  assert.equal(await page.locator('.home-goal').count(),2);
+  assert.match(await page.locator('.home-goal').first().innerText(),/380[\s\u00a0]000,15/);
+  assert.match(await page.locator('.home-goal').nth(1).innerText(),/Цель достигнута/);
+  assert.equal(await page.locator('.home-goal .bar').nth(1).getAttribute('aria-valuenow'),'100');
+  assert.equal(await page.locator('.home-goal').filter({hasText:'Архивная цель'}).count(),0);
+  assert.match(await page.locator('.home-heading').last().innerText(),/Все цели \(3\)/);
+  assert.equal(await page.locator('html').getAttribute('data-scheme'),'dark');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  assert.equal(await page.locator('.hero').evaluate(n=>getComputedStyle(n).backgroundImage.includes('104, 52, 112')),true);
+  await page.evaluate(()=>{window.Telegram.WebApp.colorScheme='light';window.themeCallback()});
+  assert.equal(await page.locator('html').getAttribute('data-scheme'),'light');
+  await page.locator('.home-event').first().click();
+  assert.equal(await page.locator('.day.chosen').getAttribute('aria-label'),'02.01.2027, событий: 1');
+  assert.ok(await page.getByRole('button',{name:'Изменить',exact:true}).count()>0);
+  assert.ok(await page.getByRole('button',{name:'Удалить',exact:true}).count()>0);
+  await page.locator('nav button').first().click();
+  await page.locator('.home-heading').last().getByRole('button').click();
+  assert.match(await page.locator('#content').innerText(),/Третья цель/);
+  assert.ok(await page.getByRole('button',{name:'+ Пополнить',exact:true}).count()>0);
+  await page.locator('nav button').first().click();
+  snapshot={...structuredClone(fixture),goals:[],events:[]};
+  await page.locator('#refresh').click();
+  await page.getByText('Пока нет активных целей',{exact:true}).waitFor();
+  assert.equal(await page.locator('.home-event').count(),0);
+  assert.equal(await page.locator('.home-goal').count(),0);
+  assert.equal(await page.getByText('Пока нет ближайших событий',{exact:true}).count(),1);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: '+width+'px, compact events, exact savings, navigation, empty state, both themes');
+  await page.close();
+ }
+}finally{await browser.close()}
