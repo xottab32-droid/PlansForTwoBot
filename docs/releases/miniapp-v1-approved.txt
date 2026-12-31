@@ -1,1 +1,2 @@
 Release v1 approved by repository owner; production API v1 and receipt migration 20261231192724 applied. Static files only. No handlers, schedules, schema, webhook or force push.
+Retry 1: omit provider-managed X-Content-Type-Options; API preflight passed and prior site returned 404.
