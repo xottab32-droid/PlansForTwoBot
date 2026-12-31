@@ -36,6 +36,12 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
       return status===0?{status:response.status,value}:value;
     }
     const create=(action:string,record:Record<string,unknown>,requestId=crypto.randomUUID())=>({record,requestId});
+    const unsupported=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin,'Content-Type':'text/plain'},body:'{}'}));
+    assertEquals(unsupported.status,415);
+    const huge=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({padding:'я'.repeat(20000)})}));
+    assertEquals(huge.status,413);
+    const invalid=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{' }));
+    assertEquals(invalid.status,400);
     await call(710001,'snapshot',{},403,'https://foreign.test');
     await call(710001,'snapshot',{initData:'bad'},401);
     assertEquals((await call(710005)).state,'no_pair');
