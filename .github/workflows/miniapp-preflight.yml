@@ -1,0 +1,43 @@
+name: Telegram Serverless preflight
+on:
+  push:
+    branches: [feature/telegram-mini-app]
+    paths: ['.github/workflows/miniapp-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned official CLI without credentials
+        run: npm install --prefix "$RUNNER_TEMP/tgcloud-cli" --no-audit --no-fund @tgcloud/cli@0.3.0
+      - name: Verify configured token using read-only fetch
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TGCLOUD_TOKEN" ]]; then
+            echo "::error::TGCLOUD_TOKEN is missing or unavailable to this workflow."
+            exit 1
+          fi
+          if [[ ! "$TGCLOUD_TOKEN" =~ ^app[0-9]+:[^[:space:]]+$ ]]; then
+            echo "::error::Wrong credential format; use BotFather Serverless CLI access token."
+            exit 1
+          fi
+          mkdir -p tgcloud
+          if ! "$RUNNER_TEMP/tgcloud-cli/node_modules/.bin/tgcloud" fetch >"$RUNNER_TEMP/tgcloud-fetch.log" 2>&1; then
+            echo "::error::Telegram Serverless fetch failed. No deployment attempted."
+            rm -f "$RUNNER_TEMP/tgcloud-fetch.log"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/tgcloud-fetch.log"
+          echo "Telegram Serverless authentication verified."
+          echo "Public Mini App origin: https://${TGCLOUD_TOKEN%%:*}.tgcloud.ai"
