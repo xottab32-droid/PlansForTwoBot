@@ -1,7 +1,7 @@
 name: Mini App checks
 on:
   push:
-    branches: [feature/telegram-mini-app]
+    branches: [main, feature/telegram-mini-app]
   pull_request:
     paths:
       - 'miniapp/**'

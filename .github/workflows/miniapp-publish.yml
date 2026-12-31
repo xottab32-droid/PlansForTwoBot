@@ -1,8 +1,5 @@
 name: Publish Mini App static files
 on:
-  push:
-    branches: [main]
-    paths: ['docs/releases/miniapp-v1-approved.txt']
   workflow_dispatch:
     inputs:
       publish:
@@ -16,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+    if: github.ref == 'refs/heads/main' && inputs.publish
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: miniapp-production
@@ -54,14 +51,6 @@ jobs:
           mkdir -p tgcloud
           cli="$RUNNER_TEMP/tgcloud-cli/node_modules/.bin/tgcloud"
           "$cli" fetch
-          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
-            code=$(curl -sS --max-time 20 -o "$RUNNER_TEMP/previous-index.html" -w '%{http_code}' https://app9173280998.tgcloud.ai/)
-            case "$code" in
-              404|410) echo "No previous public entry file." ;;
-              200) cmp -s miniapp/index.html "$RUNNER_TEMP/previous-index.html" || { echo "::error::Existing public content differs; review before replacing it."; exit 1; } ;;
-              *) echo "::error::Could not establish previous site state (HTTP $code)."; exit 1 ;;
-            esac
-          fi
           "$cli" push miniapp/
           echo "Mini App origin: https://app9173280998.tgcloud.ai" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify hosted entry file
