@@ -19,6 +19,9 @@
 - Проверка HMAC initData по PLANS_BOT_TOKEN, срок 1 час, определение пары по проверенному ID. RLS под p4t_app, тайные отметки только для дарителя.
 - Нет ключа базы, токена бота или персональных данных в статических файлах.
 
+## Автоматические интеграционные проверки
+Ветка Mini App запускает отдельный CI: временная PostgreSQL, штатные миграции и черновик таблицы квитанций; реальные запросы к обработчику API с подписанными тестовыми Telegram initData и полностью имитированной отправкой сообщений. Тест допускает только локальный URL базы и тестовый токен, сетевой доступ ограничен localhost:5432. Проверяются две независимые пары, повтор создания, конкурентное пополнение, точность копеек, защита подарков, бесшумный статус «Подарил», удаление и настройки. Это не заменяет проверку в Telegram WebView, настоящую доставку и тест деплоя Supabase Edge Runtime.
+
 ## Проверки перед релизом
 1. Выполнить `deno test supabase/functions/plans-miniapp/auth_test.ts supabase/functions/plans-miniapp/event-edit_test.ts supabase/functions/plans-miniapp/goal-change_test.ts supabase/functions/plans-miniapp/create-record_test.ts supabase/functions/plans-miniapp/record-change_test.ts supabase/functions/plans-miniapp/settings-notice_test.ts` и `deno check supabase/functions/plans-miniapp/index.ts`.
 2. В тестовой среде проверить отказ с неверной подписью, истёкшей сессией, неправильным Origin, отсутствие пары, изоляцию разных пар и скрытие отметок о подарках.
