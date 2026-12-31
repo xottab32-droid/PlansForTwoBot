@@ -15,14 +15,3 @@ export function notificationText(action:string, created:boolean, _status?:string
     default:return null;
   }
 }
-export async function sendNotice(token:string, recipient:string, quiet:boolean, text:string, transport:typeof fetch=fetch):Promise<boolean>{
-  try{
-    const response=await transport('https://api.telegram.org/bot'+token+'/sendMessage',{
-      method:'POST',headers:{'Content-Type':'application/json'},redirect:'error',
-      body:JSON.stringify({chat_id:recipient,text:text+'\nОткрой «Планы на двоих», чтобы посмотреть изменения.',disable_notification:quiet,link_preview_options:{is_disabled:true}}),
-      signal:AbortSignal.timeout(5000)
-    });
-    if(!response.ok)return false;
-    return (await response.json())?.ok===true;
-  }catch{return false}
-}
