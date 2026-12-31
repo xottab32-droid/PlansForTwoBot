@@ -19,18 +19,42 @@ jobs:
     environment: miniapp-production
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install pinned official CLI without credentials
+        run: npm install --prefix "$RUNNER_TEMP/tgcloud-cli" --no-audit --no-fund @tgcloud/cli@0.3.0
+      - name: Verify API is deployed and rejects unsigned requests
+        env:
+          ORIGIN: https://app9173280998.tgcloud.ai
+          API: https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp
+        run: |
+          set -euo pipefail
+          headers="$RUNNER_TEMP/miniapp-headers"
+          code=$(curl -sS --max-time 20 -D "$headers" -o /dev/null -w '%{http_code}' -X OPTIONS "$API" -H "Origin: $ORIGIN" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
+          test "$code" = 204
+          tr -d '\r' < "$headers" | grep -iqF "access-control-allow-origin: $ORIGIN"
+          code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$API" -H "Origin: $ORIGIN" -H 'Content-Type: application/json' --data '{"initData":"invalid"}')
+          test "$code" = 401
+          echo "API preflight passed."
       - name: Publish only static Mini App files
         env:
           TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
         run: |
           set -euo pipefail
-          if [[ ! "$TGCLOUD_TOKEN" =~ ^app[0-9]+:[^[:space:]]+$ ]]; then
-            echo "::error::Set the Telegram Serverless CLI access token as TGCLOUD_TOKEN."
+          if [[ ! "$TGCLOUD_TOKEN" =~ ^app9173280998:[^[:space:]]+$ ]]; then
+            echo "::error::Missing token or unexpected Telegram Serverless app ID."
             exit 1
           fi
-          npx --yes --package=@tgcloud/cli@0.3.0 tgcloud fetch
-          npx --yes --package=@tgcloud/cli@0.3.0 tgcloud push miniapp/
-          echo "Expected Mini App origin: https://${TGCLOUD_TOKEN%%:*}.tgcloud.ai" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p tgcloud
+          cli="$RUNNER_TEMP/tgcloud-cli/node_modules/.bin/tgcloud"
+          "$cli" fetch
+          "$cli" push miniapp/
+          echo "Mini App origin: https://app9173280998.tgcloud.ai" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify hosted entry file
+        run: |
+          set -euo pipefail
+          curl -fsS --compressed --retry 3 --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/miniapp-index.html"
+          cmp miniapp/index.html "$RUNNER_TEMP/miniapp-index.html"
