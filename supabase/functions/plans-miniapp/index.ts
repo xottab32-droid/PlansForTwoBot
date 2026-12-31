@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
     if (!id) return json({error:'unauthorized'},401,origin);
 
     const action = input?.action ?? 'snapshot';
-    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive','settings'].includes(action)) return json({error:'invalid_action'},400,origin);
+    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive','settings','delete_event','delete_goal','delete_wish','delete_gift'].includes(action)) return json({error:'invalid_action'},400,origin);
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
 
@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
     const creating = ['create_event','create_goal','create_wish','create_gift'].includes(action);
     const creation = creating ? parseCreate(action,input.record,input.requestId) : null;
     if (creating && !creation) return json({error:'invalid_record'},400,origin);
-    const changing = ['edit_wish','wish_status','edit_gift','gift_status','goal_archive'].includes(action);
+    const changing = ['edit_wish','wish_status','edit_gift','gift_status','goal_archive','delete_event','delete_goal','delete_wish','delete_gift'].includes(action);
     const change = changing ? parseRecordChange(action,input.record) : null;
     if (changing && !change) return json({error:'invalid_record'},400,origin);
     const settings = action === 'settings' ? parseSettings(input.settings) : null;
@@ -152,7 +152,20 @@ Deno.serve(async (req) => {
           when coalesce((select sum(amount) from p4t.contributions where goal_id=g.id),0) >= g.target then coalesce(g.achieved_at,now())
           else null end where g.id = ${g.id}`;
       }
-      if (change?.action === 'edit_wish') {
+      if (change?.action === 'delete_event') {
+        const rows=await tx`delete from p4t.events where id=${change.id} and xmin::text=${change.version} returning id`;
+        if(!rows.length)return {state:'record_conflict'};
+      } else if (change?.action === 'delete_goal') {
+        // Require archiving first to avoid accidental loss of savings history.
+        const rows=await tx`delete from p4t.goals where id=${change.id} and archived and xmin::text=${change.version} returning id`;
+        if(!rows.length)return {state:'record_conflict'};
+      } else if (change?.action === 'delete_wish') {
+        const rows=await tx`delete from p4t.wishes where id=${change.id} and xmin::text=${change.version} returning id`;
+        if(!rows.length)return {state:'record_conflict'};
+      } else if (change?.action === 'delete_gift') {
+        const rows=await tx`delete from p4t.gifts where id=${change.id} and owner_id=${id} and xmin::text=${change.version} returning id`;
+        if(!rows.length)return {state:'record_conflict'};
+      } else if (change?.action === 'edit_wish') {
         const rows=await tx`update p4t.wishes set title=${change.title},category=${change.category},note=${change.note} where id=${change.id} and xmin::text=${change.version} returning id`;
         if(!rows.length)return {state:'record_conflict'};
       } else if (change?.action === 'wish_status') {
@@ -182,7 +195,7 @@ Deno.serve(async (req) => {
           if(!inserted.length)return {state:'record_conflict'};
         }
       }
-      const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,updated_at::text as version from p4t.events order by event_date,id`;
+      const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,updated_at::text as version,xmin::text as delete_version from p4t.events order by event_date,id`;
       const goals = await tx`select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.xmin::text as version,
         coalesce((select sum(c.amount) from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id),0)::text as saved,
         (select count(*)::int from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id) as operation_count,
