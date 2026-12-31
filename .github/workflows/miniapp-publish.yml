@@ -1,0 +1,36 @@
+name: Publish Mini App static files
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish only Mini App files (no webhook, handlers or DB changes)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: miniapp-static-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: miniapp-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Publish only static Mini App files
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TGCLOUD_TOKEN" =~ ^app[0-9]+:[^[:space:]]+$ ]]; then
+            echo "::error::Set the Telegram Serverless CLI access token as TGCLOUD_TOKEN."
+            exit 1
+          fi
+          npx --yes --package=@tgcloud/cli@0.3.0 tgcloud fetch
+          npx --yes --package=@tgcloud/cli@0.3.0 tgcloud push miniapp/
+          echo "Expected Mini App origin: https://${TGCLOUD_TOKEN%%:*}.tgcloud.ai" >> "$GITHUB_STEP_SUMMARY"
