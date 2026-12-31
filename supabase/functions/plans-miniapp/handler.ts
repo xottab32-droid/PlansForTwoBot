@@ -14,6 +14,25 @@ const json = (body: unknown, status: number, origin: string | null) => {
   return new Response(JSON.stringify(body),{status,headers});
 };
 
+const MAX_BODY_BYTES=32768;
+async function readBody(req:Request):Promise<string|null>{
+  const length=req.headers.get('content-length');
+  if(length!==null&&Number(length)>MAX_BODY_BYTES)return null;
+  if(!req.body)return '';
+  const reader=req.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+  let size=0,text='';
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      size+=value.byteLength;
+      if(size>MAX_BODY_BYTES){await reader.cancel();return null}
+      text+=decoder.decode(value,{stream:true});
+    }
+    return text+decoder.decode();
+  }finally{reader.releaseLock()}
+}
+
 export async function handleMiniApp(req: Request): Promise<Response> {
   const origin = req.headers.get('origin');
   const allowed = Deno.env.get('MINIAPP_ORIGIN');
@@ -24,8 +43,10 @@ export async function handleMiniApp(req: Request): Promise<Response> {
   }});
   if (req.method !== 'POST') return json({error:'method_not_allowed'},405,origin);
   try {
-    const raw = await req.text();
-    if (raw.length > 20000) return json({error:'request_too_large'},413,origin);
+    if(req.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'unsupported_media_type'},415,origin);
+    let raw:string|null;
+    try{raw=await readBody(req)}catch{return json({error:'invalid_request'},400,origin)}
+    if (raw===null || raw.length > 20000) return json({error:'request_too_large'},413,origin);
     let input;
     try { input = JSON.parse(raw); } catch { return json({error:'invalid_request'},400,origin); }
     const token = Deno.env.get('PLANS_BOT_TOKEN');
