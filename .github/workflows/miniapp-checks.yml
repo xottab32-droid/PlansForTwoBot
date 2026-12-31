@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - 'miniapp/**'
+      - 'tests/miniapp_integration_test.ts'
+      - 'supabase/migrations/**'
+      - 'supabase/functions/plans-for-two/db.ts'
       - 'supabase/functions/plans-miniapp/**'
       - 'docs/sql/miniapp-requests-draft.sql'
       - '.github/workflows/miniapp-checks.yml'
@@ -34,3 +37,36 @@ jobs:
           Path('/tmp/p4t-miniapp.mjs').write_text(script.group(1))
           PY
           node --check /tmp/p4t-miniapp.mjs
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Start isolated local PostgreSQL
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "alter user postgres with password 'postgres';"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "create role anon; create role authenticated; create role service_role;"
+      - name: Apply migrations and draft receipt table locally
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -e
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/ci_cron_stub.sql
+          for migration in $(ls supabase/migrations/*.sql | sort); do
+            case "$migration" in
+              *_p4t_cron.sql|*_p4t_pg_net_schema.sql) continue ;;
+            esac
+            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f docs/sql/miniapp-requests-draft.sql
+      - name: Exercise actual Mini App API
+        env:
+          MINIAPP_TEST_LOCAL: '1'
+          SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          PLANS_BOT_TOKEN: '123456:miniapp-integration-test'
+          MINIAPP_ORIGIN: https://miniapp.test
+        run: deno test --allow-env --allow-net=127.0.0.1:5432 tests/miniapp_integration_test.ts
