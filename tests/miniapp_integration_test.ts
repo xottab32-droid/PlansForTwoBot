@@ -42,6 +42,14 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     assertEquals(huge.status,413);
     const invalid=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{' }));
     assertEquals(invalid.status,400);
+    const releaseOrigin='https://app9173280998.tgcloud.ai';
+    Deno.env.delete('MINIAPP_ORIGIN');
+    try{
+      const cors=await handleMiniApp(new Request(releaseOrigin+'/api',{method:'OPTIONS',headers:{origin:releaseOrigin}}));
+      assertEquals(cors.status,204);assertEquals(cors.headers.get('access-control-allow-origin'),releaseOrigin);
+      const rejected=await handleMiniApp(new Request(releaseOrigin+'/api',{method:'OPTIONS',headers:{origin:'https://foreign.test'}}));
+      assertEquals(rejected.status,403);
+    }finally{Deno.env.set('MINIAPP_ORIGIN',origin)}
     await call(710001,'snapshot',{},403,'https://foreign.test');
     await call(710001,'snapshot',{initData:'bad'},401);
     assertEquals((await call(710005)).state,'no_pair');
