@@ -1,8 +1,9 @@
-// Telegram Mini App: authenticated snapshots and scoped event edits. No webhook changes.
+// Telegram Mini App: authenticated snapshots and scoped mutations. No webhook changes.
 import { db } from '../plans-for-two/db.ts';
 import { verifyInitData } from './auth.ts';
 import { parseEventEdit } from './event-edit.ts';
 import { parseGoalChange } from './goal-change.ts';
+import { parseCreate, fingerprint } from './create-record.ts';
 
 const json = (body: unknown, status: number, origin: string | null) => {
   const headers = new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff'});
@@ -30,12 +31,17 @@ Deno.serve(async (req) => {
     if (!id) return json({error:'unauthorized'},401,origin);
 
     const action = input?.action ?? 'snapshot';
-    if (!['snapshot','edit_event','edit_goal','contribution'].includes(action)) return json({error:'invalid_action'},400,origin);
+    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift'].includes(action)) return json({error:'invalid_action'},400,origin);
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
 
     const goalChange = action === 'edit_goal' || action === 'contribution' ? parseGoalChange(action,input.goal) : null;
     if ((action === 'edit_goal' || action === 'contribution') && !goalChange) return json({error:'invalid_goal'},400,origin);
+
+    const creating = ['create_event','create_goal','create_wish','create_gift'].includes(action);
+    const creation = creating ? parseCreate(action,input.record,input.requestId) : null;
+    if (creating && !creation) return json({error:'invalid_record'},400,origin);
+    const digest = creation ? await fingerprint(creation) : '';
 
     // Keep membership lookup and scoped reads in one transaction. Lock the
     // membership row so a concurrent leave cannot invalidate the scope mid-read.
@@ -47,6 +53,37 @@ Deno.serve(async (req) => {
       const members = await tx`select tg_id::text as id,coalesce(display_name,first_name) as name from p4t.users where couple_id = ${me.couple_id} order by created_at,tg_id`;
       await tx`select set_config('p4t.couple',${me.couple_id},true),set_config('p4t.user',${String(id)},true)`;
       await tx`set local role p4t_app`;
+      if (creation) {
+        const [receipt] = await tx`select fingerprint from p4t.miniapp_requests where couple_id=${me.couple_id} and user_id=${id} and request_id=${creation.request}`;
+        if (receipt && receipt.fingerprint !== digest) return {state:'request_conflict'};
+        if (!receipt) {
+          const person = creation.action === 'create_event' && creation.who !== 'other'
+            ? (creation.who === 'me' ? me.id : members.find((m:any)=>m.id !== me.id)?.id) : null;
+          if (creation.action === 'create_event' &&
+              ((!creation.yearly && creation.date < pair.today) || (creation.who !== 'other' && !person))) return {state:'invalid_record'};
+          if (creation.action === 'create_goal' && creation.deadline && creation.deadline <= pair.today) return {state:'invalid_record'};
+          const claimed = await tx`insert into p4t.miniapp_requests(couple_id,user_id,request_id,fingerprint)
+            values (${me.couple_id},${id},${creation.request},${digest})
+            on conflict (couple_id,user_id,request_id) do nothing returning request_id`;
+          if (!claimed.length) {
+            // A concurrent request committed while we waited on the unique index.
+            const [existing] = await tx`select fingerprint from p4t.miniapp_requests where couple_id=${me.couple_id} and user_id=${id} and request_id=${creation.request}`;
+            if (!existing || existing.fingerprint !== digest) return {state:'request_conflict'};
+          } else if (creation.action === 'create_event') {
+            await tx`insert into p4t.events(couple_id,kind,title,event_date,event_time,place,note,yearly,created_by,person_id)
+              values (${me.couple_id},${creation.kind},${creation.title},${creation.date},${creation.time},${creation.place},${creation.note},${creation.yearly},${id},${person})`;
+          } else if (creation.action === 'create_goal') {
+            await tx`insert into p4t.goals(couple_id,title,emoji,target,deadline,created_by)
+              values (${me.couple_id},${creation.title},${creation.emoji},${creation.target}::numeric,${creation.deadline},${id})`;
+          } else if (creation.action === 'create_wish') {
+            await tx`insert into p4t.wishes(couple_id,title,category,note,created_by)
+              values (${me.couple_id},${creation.title},${creation.category},${creation.note},${id})`;
+          } else if (creation.action === 'create_gift') {
+            await tx`insert into p4t.gifts(couple_id,owner_id,title,price,priority,url,note,category,occasion)
+              values (${me.couple_id},${id},${creation.title},${creation.price}::numeric,${creation.priority},${creation.url},${creation.note},${creation.category},${creation.occasion})`;
+          }
+        }
+      }
       if (edit) {
         const [current] = await tx`select kind,event_date::text as event_date from p4t.events where id = ${edit.id} for update`;
         if (!current) return {state:'event_conflict'};
@@ -94,7 +131,9 @@ Deno.serve(async (req) => {
     if (snapshot.state === 'goal_conflict') return json({error:'goal_conflict'},409,origin);
     if (snapshot.state === 'insufficient_balance') return json({error:'insufficient_balance'},400,origin);
     if (snapshot.state === 'invalid_goal') return json({error:'invalid_goal'},400,origin);
-    if ((edit || goalChange) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
+    if (snapshot.state === 'request_conflict') return json({error:'request_conflict'},409,origin);
+    if (snapshot.state === 'invalid_record') return json({error:'invalid_record'},400,origin);
+    if ((edit || goalChange || creation) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
     return json(snapshot,200,origin);
   } catch {
     // Do not log initData, user content, or connection details.
