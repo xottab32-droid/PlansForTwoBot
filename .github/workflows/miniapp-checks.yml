@@ -9,7 +9,6 @@ on:
       - 'supabase/migrations/**'
       - 'supabase/functions/plans-for-two/db.ts'
       - 'supabase/functions/plans-miniapp/**'
-      - 'docs/sql/miniapp-requests-draft.sql'
       - '.github/workflows/miniapp-checks.yml'
 permissions:
   contents: read
@@ -62,9 +61,6 @@ jobs:
             esac
             psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$migration"
           done
-          if ! ls supabase/migrations/*_p4t_miniapp_requests.sql >/dev/null 2>&1; then
-            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f docs/sql/miniapp-requests-draft.sql
-          fi
       - name: Exercise actual Mini App API
         env:
           MINIAPP_TEST_LOCAL: '1'
