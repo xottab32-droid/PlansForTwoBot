@@ -70,3 +70,17 @@ jobs:
           PLANS_BOT_TOKEN: '123456:miniapp-integration-test'
           MINIAPP_ORIGIN: https://miniapp.test
         run: deno test --allow-env --allow-net=127.0.0.1:5432 tests/miniapp_integration_test.ts
+  migration-scaffold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.122.0
+      - name: Generate release migration filename (local only)
+        run: |
+          supabase --version
+          supabase migration new --help
+          supabase migration new p4t_miniapp_requests
+          ls supabase/migrations/*_p4t_miniapp_requests.sql
