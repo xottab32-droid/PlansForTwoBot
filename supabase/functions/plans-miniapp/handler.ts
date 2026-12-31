@@ -6,7 +6,7 @@ import { parseGoalChange } from './goal-change.ts';
 import { parseCreate, fingerprint } from './create-record.ts';
 import { parseRecordChange } from './record-change.ts';
 import { parseSettings } from './settings.ts';
-import { notificationText, sendNotice } from './notice.ts';
+import { notificationText } from './notice.ts';
 
 const json = (body: unknown, status: number, origin: string | null) => {
   const headers = new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff'});
@@ -195,6 +195,19 @@ export async function handleMiniApp(req: Request): Promise<Response> {
           if(!inserted.length)return {state:'record_conflict'};
         }
       }
+      // Persist an approved notice with the business mutation. The existing
+      // reminder worker sends it after commit and retries transient failures.
+      const notice=notificationText(action,created);
+      const recipient=members.find((m:any)=>m.id!==me.id);
+      let notification: 'queued'|'no_partner'|undefined;
+      if(notice){
+        if(recipient){
+          const key='miniapp:'+crypto.randomUUID();
+          await tx`insert into p4t.reminder_deliveries(couple_id,reminder_key,tg_id,body)
+            values(${me.couple_id},${key},${recipient.id},${notice+'\nОткрой «Планы на двоих», чтобы посмотреть изменения.'})`;
+          notification='queued';
+        }else notification='no_partner';
+      }
       const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,updated_at::text as version,xmin::text as delete_version from p4t.events order by event_date,id`;
       const goals = await tx`select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.xmin::text as version,
         coalesce((select sum(c.amount) from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id),0)::text as saved,
@@ -205,7 +218,7 @@ export async function handleMiniApp(req: Request): Promise<Response> {
         ) h),'[]'::jsonb) as history from p4t.goals g order by g.archived,g.created_at desc`;
       const wishes = await tx`select id::text,title,category,note,done_at::text,xmin::text as version from p4t.wishes order by done_at nulls first,created_at desc`;
       const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,g.xmin::text as version,p.status as my_plan,p.xmin::text as plan_version from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
-      return {state:'ready',me:{id:me.id,name:me.name,display_name:me.display_name,quiet:me.quiet,news:me.news,widgets:me.widgets,version:me.version},pair,members,events,goals,wishes,gifts};
+      return {state:'ready',me:{id:me.id,name:me.name,display_name:me.display_name,quiet:me.quiet,news:me.news,widgets:me.widgets,version:me.version},pair,members,events,goals,wishes,gifts,notification};
     });
     if (snapshot.state === 'event_conflict') return json({error:'event_conflict'},409,origin);
     if (snapshot.state === 'invalid_event') return json({error:'invalid_event'},400,origin);
@@ -216,19 +229,6 @@ export async function handleMiniApp(req: Request): Promise<Response> {
     if (snapshot.state === 'invalid_record') return json({error:'invalid_record'},400,origin);
     if (snapshot.state === 'record_conflict') return json({error:'record_conflict'},409,origin);
     if ((edit || goalChange || creation || change || settings) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
-    if(snapshot.state==='ready'){
-      // Send only after commit; repeated creation receipts and stale edits
-      // cannot trigger another message. Re-check current membership and quiet.
-      const notice=notificationText(action,created,change?.action==='gift_status'?change.status:undefined);
-      if(notice){
-        let delivery='failed';
-        try{
-          const [recipient]=await db()`select p.tg_id::text as id,p.quiet from p4t.users a join p4t.users p on p.couple_id=a.couple_id and p.tg_id<>a.tg_id where a.tg_id=${id} and a.couple_id=${expectedCouple}`;
-          delivery=!recipient?'no_partner':await sendNotice(token,recipient.id,recipient.quiet,notice)?'sent':'failed';
-        }catch{/* Mutation is already committed; never turn delivery failure into a write failure. */}
-        return json({...snapshot,notification:delivery},200,origin);
-      }
-    }
     return json(snapshot,200,origin);
   } catch {
     // Do not log initData, user content, or connection details.
