@@ -1,6 +1,6 @@
 const encoder = new TextEncoder();
 async function hmac(key: Uint8Array, value: string): Promise<Uint8Array> {
-  const k = await crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const k = await crypto.subtle.importKey('raw',new Uint8Array(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   return new Uint8Array(await crypto.subtle.sign('HMAC',k,encoder.encode(value)));
 }
 export async function verifyInitData(raw: unknown, token: string, now = Math.floor(Date.now()/1000)): Promise<number|null> {
