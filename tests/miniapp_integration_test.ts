@@ -17,9 +17,11 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
   if(Deno.env.get('MINIAPP_TEST_LOCAL')!=='1'||Deno.env.get('SUPABASE_DB_URL')!==localUrl||Deno.env.get('PLANS_BOT_TOKEN')!==token||Deno.env.get('MINIAPP_ORIGIN')!==origin)throw Error('Local test environment required');
   const sql=db(),calls:any[]=[];
   const oldFetch=globalThis.fetch;
+  let failNextNotice=false;
   globalThis.fetch=(async(input,init)=>{
     assertEquals(String(input),'https://api.telegram.org/bot'+token+'/sendMessage');
     calls.push(JSON.parse(String(init?.body)));
+    if(failNextNotice){failNextNotice=false;return new Response(JSON.stringify({ok:false,error_code:502}),{status:502})}
     return new Response(JSON.stringify({ok:true,result:{message_id:1}}),{status:200});
   }) as typeof fetch;
   try{
@@ -29,8 +31,8 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     async function call(id:number,action='snapshot',fields:Record<string,unknown>={},status=200,from=origin){
       const response=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin:from,'Content-Type':'application/json'},body:JSON.stringify({initData:signed(id),action,expectedCouple:id<710003?a.id:b.id,...fields})}));
       const value=await response.json();
-      assertEquals(response.status,status,action+': '+JSON.stringify(value));
-      return value;
+      if(status!==0)assertEquals(response.status,status,action+': '+JSON.stringify(value));
+      return status===0?{status:response.status,value}:value;
     }
     const create=(action:string,record:Record<string,unknown>,requestId=crypto.randomUUID())=>({record,requestId});
     await call(710001,'snapshot',{},403,'https://foreign.test');
@@ -55,8 +57,9 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     snap=await call(710001,'create_goal',create('create_goal',{title:'Trip',target:'100.25',emoji:'🎯'}));
     let g=snap.goals[0];
     const deposit={id:g.id,version:g.version,amount:'100.25',comment:'test'};
-    const balances=await Promise.all([call(710001,'contribution',{goal:deposit}), /* sequential stale tested below */ Promise.resolve(null)]);
-    snap=balances[0];assertEquals(Number(snap.goals[0].saved),100.25);
+    const balances=await Promise.all([call(710001,'contribution',{goal:deposit},0),call(710002,'contribution',{goal:deposit},0)]);
+    assertEquals(balances.map(x=>x.status).sort(),[200,409]);
+    snap=balances.find(x=>x.status===200).value;assertEquals(Number(snap.goals[0].saved),100.25);
     await call(710001,'contribution',{goal:deposit},409);
     g=snap.goals[0];
     await call(710002,'contribution',{goal:{id:g.id,version:g.version,amount:'-100.26'}},400);
@@ -71,7 +74,13 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     snap=await call(710001,'delete_goal',{record:{id:g.id,version:g.version,confirm:true}});
     assertEquals(snap.goals.length,0);
     assertEquals((await sql`select count(*)::int as n from p4t.contributions where goal_id=${g.id}`)[0].n,0);
-    snap=await call(710001,'create_wish',create('create_wish',{title:'Park',category:'walk'}));
+    failNextNotice=true;
+    const park=create('create_wish',{title:'Park',category:'walk'});
+    snap=await call(710001,'create_wish',park);
+    assertEquals(snap.notification,'failed');
+    const afterFailure=calls.length;
+    snap=await call(710001,'create_wish',park);
+    assertEquals(calls.length,afterFailure);assertEquals(snap.wishes.length,1);
     let w=snap.wishes[0];
     snap=await call(710002,'wish_status',{record:{id:w.id,version:w.version,done:true}});
     w=snap.wishes[0];assert(w.done_at);
