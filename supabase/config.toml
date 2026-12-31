@@ -2,3 +2,7 @@ project_id = "plans-for-two"
 
 [functions.plans-for-two]
 verify_jwt = false
+
+# Telegram initData is verified by the Mini App handler, not Supabase Auth.
+[functions.plans-miniapp]
+verify_jwt = false
