@@ -50,7 +50,7 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "alter user postgres with password 'postgres';"
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "create role anon; create role authenticated; create role service_role;"
-      - name: Apply migrations and draft receipt table locally
+      - name: Apply release migrations locally
         env:
           PGPASSWORD: postgres
         run: |
@@ -62,7 +62,9 @@ jobs:
             esac
             psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$migration"
           done
-          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f docs/sql/miniapp-requests-draft.sql
+          if ! ls supabase/migrations/*_p4t_miniapp_requests.sql >/dev/null 2>&1; then
+            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f docs/sql/miniapp-requests-draft.sql
+          fi
       - name: Exercise actual Mini App API
         env:
           MINIAPP_TEST_LOCAL: '1'
@@ -70,17 +72,3 @@ jobs:
           PLANS_BOT_TOKEN: '123456:miniapp-integration-test'
           MINIAPP_ORIGIN: https://miniapp.test
         run: deno test --allow-env --allow-net=127.0.0.1:5432 tests/miniapp_integration_test.ts
-  migration-scaffold:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v3
-        with:
-          version: 2.122.0
-      - name: Generate release migration filename (local only)
-        run: |
-          supabase --version
-          supabase migration new --help
-          supabase migration new p4t_miniapp_requests
-          ls supabase/migrations/*_p4t_miniapp_requests.sql
