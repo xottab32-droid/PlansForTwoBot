@@ -41,6 +41,8 @@ Deno.serve(async (req) => {
     const creating = ['create_event','create_goal','create_wish','create_gift'].includes(action);
     const creation = creating ? parseCreate(action,input.record,input.requestId) : null;
     if (creating && !creation) return json({error:'invalid_record'},400,origin);
+    const expectedCouple = input?.expectedCouple;
+    if (creating && (typeof expectedCouple !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(expectedCouple))) return json({error:'invalid_record'},400,origin);
     const digest = creation ? await fingerprint(creation) : '';
 
     // Keep membership lookup and scoped reads in one transaction. Lock the
@@ -48,12 +50,13 @@ Deno.serve(async (req) => {
     const snapshot = await db().begin(async (tx: any) => {
       const [me] = await tx`select tg_id::text as id, coalesce(display_name,first_name) as name, couple_id from p4t.users where tg_id = ${id} for share`;
       if (!me || !me.couple_id) return {state:'no_pair'};
-      const [pair] = await tx`select currency,tz,(now() at time zone tz)::date::text as today from p4t.couples where id = ${me.couple_id}`;
+      const [pair] = await tx`select id::text,currency,tz,(now() at time zone tz)::date::text as today from p4t.couples where id = ${me.couple_id}`;
       if (!pair) return {state:'no_pair'};
       const members = await tx`select tg_id::text as id,coalesce(display_name,first_name) as name from p4t.users where couple_id = ${me.couple_id} order by created_at,tg_id`;
       await tx`select set_config('p4t.couple',${me.couple_id},true),set_config('p4t.user',${String(id)},true)`;
       await tx`set local role p4t_app`;
       if (creation) {
+        if (pair.id !== expectedCouple) return {state:'request_conflict'};
         const [receipt] = await tx`select fingerprint from p4t.miniapp_requests where couple_id=${me.couple_id} and user_id=${id} and request_id=${creation.request}`;
         if (receipt && receipt.fingerprint !== digest) return {state:'request_conflict'};
         if (!receipt) {
@@ -123,7 +126,7 @@ Deno.serve(async (req) => {
           from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id order by c.created_at desc,c.id desc limit 20
         ) h),'[]'::jsonb) as history from p4t.goals g order by g.archived,g.created_at desc`;
       const wishes = await tx`select id::text,title,category,note,done_at::text from p4t.wishes order by done_at nulls first,created_at desc`;
-      const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.received_at::text,p.status as my_plan from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
+      const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,p.status as my_plan from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
       return {state:'ready',me:{id:me.id,name:me.name},pair,members,events,goals,wishes,gifts};
     });
     if (snapshot.state === 'event_conflict') return json({error:'event_conflict'},409,origin);
