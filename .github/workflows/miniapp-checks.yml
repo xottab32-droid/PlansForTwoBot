@@ -1,11 +1,12 @@
 name: Mini App checks
 on:
   push:
-    branches: [main, feature/telegram-mini-app]
+    branches: [main, feature/telegram-mini-app, feature/miniapp-widget-design]
   pull_request:
     paths:
       - 'miniapp/**'
       - 'tests/miniapp_integration_test.ts'
+      - 'tests/miniapp_ui_test.mjs'
       - 'supabase/migrations/**'
       - 'supabase/functions/plans-for-two/db.ts'
       - 'supabase/functions/plans-miniapp/**'
@@ -68,3 +69,19 @@ jobs:
           PLANS_BOT_TOKEN: '123456:miniapp-integration-test'
           MINIAPP_ORIGIN: https://miniapp.test
         run: deno test --allow-env --allow-net=127.0.0.1:5432 tests/miniapp_integration_test.ts
+  browser-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned browser test runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/miniapp-browser" --no-audit --no-fund playwright@1.51.1
+          "$RUNNER_TEMP/miniapp-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test home, navigation and both themes with synthetic data
+        run: MINIAPP_PLAYWRIGHT_PATH="$RUNNER_TEMP/miniapp-browser/node_modules/playwright" node tests/miniapp_ui_test.mjs
