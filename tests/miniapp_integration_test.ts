@@ -2,7 +2,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { createHmac } from 'node:crypto';
 import { db, closeDb } from '../supabase/functions/plans-for-two/db.ts';
-import { handleMiniApp } from '../supabase/functions/plans-miniapp/index.ts';
+import { handleMiniApp } from '../supabase/functions/plans-miniapp/handler.ts';
 
 const origin='https://miniapp.test';
 const token='123456:miniapp-integration-test';
