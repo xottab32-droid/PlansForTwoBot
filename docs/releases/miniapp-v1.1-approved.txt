@@ -1,0 +1,1 @@
+Mini App v1.1: owner requested widget-style redesign and savings summaries. PR #8 checks passed. Publish only verified static files, retain existing webhook and database. One-time trigger.
