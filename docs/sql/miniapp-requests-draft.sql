@@ -1,2 +1,2 @@
--- Superseded by supabase/migrations/20261231191559_p4t_miniapp_requests.sql.
+-- Superseded by supabase/migrations/20261231192724_p4t_miniapp_requests.sql.
 -- Do not apply this draft separately.
