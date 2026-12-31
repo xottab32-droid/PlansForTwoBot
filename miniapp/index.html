@@ -12,7 +12,7 @@
 @media(prefers-color-scheme:dark){:root{--bg:var(--tg-theme-bg-color,#15121b);--panel:var(--tg-theme-secondary-bg-color,#25202e);--text:var(--tg-theme-text-color,#f8eef9);--muted:var(--tg-theme-hint-color,#b8aabf)}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}button{font:inherit;color:inherit;cursor:pointer}header,main{max-width:680px;margin:auto;padding:16px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:max(18px,env(safe-area-inset-top))}header strong{font-size:19px}main{padding-bottom:calc(100px + env(safe-area-inset-bottom));display:grid;gap:12px}h1,h2,p{margin:0}h1{font-size:27px;line-height:1.2}h2{font-size:17px}p,small{color:var(--muted)}.card{padding:16px;border-radius:20px;background:var(--panel);display:grid;gap:8px}.hero{text-align:center;padding:25px 16px}.heart{font-size:36px;color:var(--accent)}.big{font-size:36px;font-weight:750;line-height:1.1}.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{border:0;text-align:left;min-height:100px}.tile strong{font-size:18px}.bar{height:8px;border-radius:20px;background:var(--bg);overflow:hidden}.bar div{height:100%;background:var(--accent);border-radius:20px}.tag{font-size:12px;font-weight:600;color:var(--muted)}.action{border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);padding:10px 14px}.iconbtn{border:0;background:var(--panel);border-radius:12px;padding:8px 12px}.row{display:flex;justify-content:space-between;gap:8px;align-items:center}.tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs .selected{background:var(--accent);color:var(--on-accent)}nav{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid color-mix(in srgb,var(--muted) 20%,transparent);display:flex;justify-content:center;padding:7px 3px calc(7px + env(safe-area-inset-bottom));z-index:5}nav button{min-width:0;width:20%;max-width:136px;display:grid;justify-items:center;gap:2px;background:none;border:0;color:var(--muted);font-size:11px;padding:6px 1px}nav button span{font-size:22px}nav button[aria-current=page]{color:var(--accent);font-weight:750}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.5;cursor:default}
 
-.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.calendar small{padding:4px 0}.day{position:relative;min-height:42px;border:0;border-radius:10px;background:transparent;padding:4px 0 11px}.day.today{outline:1px solid var(--accent)}.day.chosen{background:var(--accent);color:var(--on-accent)}.day.has-events:after{content:'';position:absolute;bottom:5px;left:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:currentColor}dialog{border:0;border-radius:20px;padding:18px;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--panel);color:var(--text)}dialog::backdrop{background:#0007}dialog form,dialog label{display:grid;gap:6px}dialog form{gap:12px}dialog input,dialog textarea{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--muted);border-radius:10px;padding:10px}dialog textarea{min-height:80px;resize:vertical}.form-error{color:var(--text);font-size:14px}.form-actions{display:flex;gap:8px;justify-content:flex-end}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.calendar small{padding:4px 0}.day{position:relative;min-height:42px;border:0;border-radius:10px;background:transparent;padding:4px 0 11px}.day.today{outline:1px solid var(--accent)}.day.chosen{background:var(--accent);color:var(--on-accent)}.day.has-events:after{content:'';position:absolute;bottom:5px;left:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:currentColor}dialog{border:0;border-radius:20px;padding:18px;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--panel);color:var(--text)}dialog::backdrop{background:#0007}dialog form,dialog label{display:grid;gap:6px}dialog form{gap:12px}dialog input,dialog textarea,dialog select{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--muted);border-radius:10px;padding:10px}dialog textarea{min-height:80px;resize:vertical}.form-error{color:var(--text);font-size:14px}.form-actions{display:flex;gap:8px;justify-content:flex-end}
 </style>
 </head>
 <body>
@@ -54,6 +54,63 @@ function calendar(){
   for(let i=1;i<=total;i++){const d=month+'-'+String(i).padStart(2,'0'),n=byDay.get(d)?.length||0,b=btn(String(i),()=>{selectedDay=d;render()},'day'+(d===data.pair.today?' today':'')+(d===selectedDay?' chosen':'')+(n?' has-events':''));b.setAttribute('aria-label',date(d)+(n?', событий: '+n:''));b.setAttribute('aria-pressed',String(d===selectedDay));grid.append(b)}
   const today=btn('Сегодня',()=>{month=data.pair.today.slice(0,7);selectedDay=data.pair.today;render()});
   return [card(header,grid,today),el('h2','',date(selectedDay)),...((byDay.get(selectedDay)||[]).length?byDay.get(selectedDay).map(eventCard):[empty('На этот день событий нет')])];
+}
+function createRecord(action){
+  if(loading||!data||data.state!=='ready')return;
+  const dialog=el('dialog'),form=el('form'),status=el('p','form-error'),fields={},wrappers={};
+  const titles={create_event:'Новое событие',create_goal:'Новая цель',create_wish:'Новое место',create_gift:'Новое желание'};
+  form.append(el('h2','',titles[action]));status.setAttribute('role','alert');
+  function field(key,label,value,type='text',max=0,required=false,choices=[]){
+    const wrapper=el('label'),control=el(type==='select'?'select':type==='textarea'?'textarea':'input');
+    wrapper.append(el('span','',label));
+    if(type==='select')for(const [v,t] of choices){const option=el('option','',t);option.value=v;control.append(option)}
+    else if(type!=='textarea')control.type=type;
+    control.value=value??'';control.required=required;if(max)control.maxLength=max;
+    if(type==='date'){control.min='1900-01-01';control.max='2200-12-31'}
+    if(key==='target'||key==='price'){control.inputMode='decimal';control.placeholder='0,00'}
+    wrapper.append(control);form.append(wrapper);fields[key]=control;wrappers[key]=wrapper;
+    return control;
+  }
+  if(action==='create_event'){
+    const kind=field('kind','Тип','date','select',0,true,[['date','Свидание'],['birthday','День рождения'],['anniversary','Годовщина'],['relationship','Начало отношений'],['important','Важная дата'],['trip','Поездка']]);
+    field('title','Название','','text',100,true);field('date','Дата',selectedDay||data.pair.today,'date',0,true);
+    const who=[['other','Другого человека'],['me','Мой']];if(data.members.some(m=>m.id!==data.me.id))who.push(['partner','Партнёра']);
+    field('who','Чей день рождения','other','select',0,true,who);field('time','Время','','time');field('place','Место','','text',150);field('note','Комментарий','','textarea',500);
+    function syncKind(){for(const [k,show] of [['who',kind.value==='birthday'],['time',['date','important','trip'].includes(kind.value)],['place',['date','trip'].includes(kind.value)]]){wrappers[k].hidden=!show;wrappers[k].style.display=show?'grid':'none'}}
+    kind.addEventListener('change',syncKind);syncKind();
+  }else if(action==='create_goal'){
+    field('title','Название','','text',80,true);field('target','Сумма цели','','text',14,true);field('deadline','Срок','','date');
+    field('emoji','Значок','🎯','select',0,true,[['🎯','🎯 Цель'],['🚗','🚗 Машина'],['✈️','✈️ Поездка'],['🏠','🏠 Дом'],['💍','💍 Свадьба'],['🎁','🎁 Подарок'],['💻','💻 Техника'],['🛋','🛋 Мебель']]);
+  }else if(action==='create_wish'){
+    field('title','Название','','text',100,true);field('category','Категория','other','select',0,true,[['food','Ресторан'],['cafe','Кафе'],['show','Выставка / кино'],['walk','Прогулка'],['fun','Развлечения'],['trip','Поездка'],['other','Другое']]);field('note','Заметка','','textarea',500);
+  }else{
+    field('title','Название','','text',100,true);field('price','Примерная цена','','text',14);field('priority','Приоритет','2','select',0,true,[['1','Очень хочу'],['2','Хочу'],['3','Было бы неплохо']]);
+    field('url','Ссылка','','url',500);field('category','Категория','other','select',0,true,[['tech','Техника'],['clothes','Одежда'],['beauty','Красота'],['home','Дом'],['experience','Впечатления'],['other','Другое']]);
+    field('occasion','Повод','any','select',0,true,[['any','Любой'],['birthday','День рождения'],['anniversary','Годовщина'],['newyear','Новый год']]);field('note','Комментарий','','textarea',500);
+  }
+  const actions=el('div','form-actions'),cancel=btn('Отмена',()=>dialog.close()),save=el('button','action','Создать');save.type='submit';actions.append(cancel,save);form.append(status,actions);dialog.append(form);document.body.append(dialog);
+  let busy=false,pending=null;
+  dialog.addEventListener('cancel',e=>{if(busy||pending)e.preventDefault()});
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();if(busy||loading)return;
+    if(!pending){
+      const record=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value]));
+      for(const k of ['target','price'])if(k in record){record[k]=record[k].trim().replace(',','.');if(record[k]&&!/^(?:0|[1-9]\d{0,10})(?:\.\d{1,2})?$/.test(record[k])||record[k]&&Number(record[k])<=0){status.textContent='Проверь сумму: до двух знаков после запятой.';return}}
+      pending={action,requestId:crypto.randomUUID(),record};
+    }
+    busy=true;loading=true;refresh.disabled=true;cancel.disabled=true;save.disabled=true;for(const f of Object.values(fields))f.disabled=true;status.textContent='Сохраняем…';
+    try{
+      const response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,...pending}),cache:'no-store',credentials:'omit',redirect:'error'});
+      if(response.status===400){pending=null;status.textContent='Проверь заполненные поля и даты.';return}
+      if(response.status===409){status.textContent='Конфликт запроса. Обнови данные перед созданием новой записи.';pending=null;save.dataset.conflict='1';return}
+      if(response.status===401||response.status===403){status.textContent='Доступ истёк. Открой приложение снова и проверь список перед повтором.';pending=null;save.dataset.conflict='1';return}
+      if(!response.ok)throw Error('save');
+      const value=await response.json();if(value.state!=='ready')throw Error('save');data=value;error='';if(action==='create_gift')giftTab='mine';pending=null;dialog.close();
+    }catch{status.textContent='Ответ потерян. Нажми «Повторить запрос» — тот же запрос не создаст вторую запись.'}
+    finally{busy=false;loading=false;refresh.disabled=false;cancel.disabled=!!pending;save.disabled=save.dataset.conflict==='1';save.textContent=pending?'Повторить запрос':'Создать';for(const f of Object.values(fields))f.disabled=!!pending;render()}
+  });
+  dialog.showModal();
 }
 function editEvent(e){
   if(loading||!e.version)return;
@@ -148,11 +205,11 @@ function render(){
     const next=upcoming(),dateEvent=next.find(e=>e.kind==='date'),important=next.find(e=>e.kind!=='date'),tiles=el('div','tiles');
     tiles.append(tile('💕 Свидание',dateEvent?date(dateEvent.next):'Не запланировано','events'),tile('📅 События',important?date(important.next):'Нет ближайших','events'),tile('🎯 Цели',data.goals.filter(g=>!g.archived).length+' активных','goals'),tile('🎁 Подарки',data.gifts.filter(g=>!g.received_at).length+' желаний','gifts'));
     root.append(tiles,el('h2','','Ближайшие события'),...(next.length?next.slice(0,3).map(eventCard):[empty('Пока нет событий')]));
-  }else if(page==='events'){const next=upcoming(),past=data.events.filter(e=>!e.yearly&&e.event_date<data.pair.today).slice().reverse();root.append(title('Календарь'),...calendar(),el('h2','','Предстоящие'),...(next.length?next.map(eventCard):[empty('Нет предстоящих событий')]));if(past.length)root.append(el('h2','','Прошедшие'),...past.map(eventCard));}
-  else if(page==='goals'){root.append(title('Наши цели'),...(data.goals.length?data.goals.map(goalCard):[empty('Пока нет целей')]));}
-  else if(page==='wishes'){root.append(title('Хочу сходить'),...(data.wishes.length?data.wishes.map(w=>card(el('h2','',w.title),el('small','',w.done_at?'Посетили':'В планах'),el('p','',w.note||''))):[empty('Пока нет мест')]));}
-  else if(page==='gifts'){root.append(title('Желания и подарки'));const tabs=el('div','tabs');for(const [id,label] of [['mine','Мои'],['partner','Партнёра']])tabs.append(btn(label,()=>{giftTab=id;render()},'iconbtn'+(giftTab===id?' selected':'')));root.append(tabs);const gifts=data.gifts.filter(g=>(g.owner_id===data.me.id)===(giftTab==='mine'));root.append(...(gifts.length?gifts.map(g=>card(el('h2','',g.title),el('p','',g.price?money(g.price):'Цена не указана'),el('small','',g.received_at?'Получено':({1:'🔥 Очень хочу',2:'🙂 Хочу',3:'Было бы неплохо'}[g.priority]||'')),el('p','',g.note||''),...(giftTab==='partner'&&g.my_plan?[el('small','','Твоя отметка: '+({selected:'Выбрал',bought:'Купил'}[g.my_plan]||g.my_plan))]:[]))):[empty('В этом списке пока ничего нет')]));}
-  root.append(el('small','','Тестовая версия · создание записей и настройки пока в боте.'));
+  }else if(page==='events'){const next=upcoming(),past=data.events.filter(e=>!e.yearly&&e.event_date<data.pair.today).slice().reverse();root.append(title('Календарь'),btn('+ Добавить событие',()=>createRecord('create_event'),'action'),...calendar(),el('h2','','Предстоящие'),...(next.length?next.map(eventCard):[empty('Нет предстоящих событий')]));if(past.length)root.append(el('h2','','Прошедшие'),...past.map(eventCard));}
+  else if(page==='goals'){root.append(title('Наши цели'),btn('+ Новая цель',()=>createRecord('create_goal'),'action'),...(data.goals.length?data.goals.map(goalCard):[empty('Пока нет целей')]));}
+  else if(page==='wishes'){root.append(title('Хочу сходить'),btn('+ Добавить место',()=>createRecord('create_wish'),'action'),...(data.wishes.length?data.wishes.map(w=>card(el('h2','',w.title),el('small','',w.done_at?'Посетили':'В планах'),el('p','',w.note||''))):[empty('Пока нет мест')]));}
+  else if(page==='gifts'){root.append(title('Желания и подарки'));const tabs=el('div','tabs');for(const [id,label] of [['mine','Мои'],['partner','Партнёра']])tabs.append(btn(label,()=>{giftTab=id;render()},'iconbtn'+(giftTab===id?' selected':'')));root.append(tabs);if(giftTab==='mine')root.append(btn('+ Моё желание',()=>createRecord('create_gift'),'action'));const gifts=data.gifts.filter(g=>(g.owner_id===data.me.id)===(giftTab==='mine'));root.append(...(gifts.length?gifts.map(g=>card(el('h2','',g.title),el('p','',g.price?money(g.price):'Цена не указана'),el('small','',g.received_at?'Получено':({1:'🔥 Очень хочу',2:'🙂 Хочу',3:'Было бы неплохо'}[g.priority]||'')),el('p','',g.note||''),...(giftTab==='partner'&&g.my_plan?[el('small','','Твоя отметка: '+({selected:'Выбрал',bought:'Купил'}[g.my_plan]||g.my_plan))]:[]))):[empty('В этом списке пока ничего нет')]));}
+  root.append(el('small','','Тестовая версия · настройки и часть действий пока в боте.'));
 }
 async function load(){if(loading)return;error='';if(!tg?.initData){data=null;error='Запусти Mini App из Telegram.';render();return}loading=true;render();try{const res=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData}),cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok){if(res.status===401)throw new Error('Сессия истекла. Закрой Mini App и открой снова.');throw new Error('Сервис временно недоступен.')}const value=await res.json();if(!['ready','no_pair'].includes(value.state))throw new Error('Не удалось получить данные.');data=value;}catch(e){data=null;error=e.message||'Проверь подключение к интернету.'}finally{loading=false;render()}}
 refresh.addEventListener('click',load);load();
