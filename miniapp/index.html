@@ -286,7 +286,7 @@ function render(){
   }
   for(const [key,icon,label] of sections){const b=btn('',()=>go(key),'');b.append(el('span','',icon),el('div','',label));if(page===key)b.setAttribute('aria-current','page');nav.append(b)}
   if(error)root.append(empty(error));
-  if(data.notification==='failed')root.append(empty('Изменения сохранены, но доставку уведомления партнёру не удалось подтвердить.'));
+  if(data.notification==='queued')root.append(empty('Изменения сохранены. Уведомление партнёру поставлено в очередь.'));
   if(page==='settings'){root.append(title('Настройки'),card(el('h2','','Личные'),el('p','',data.me.name),btn('Изменить личные настройки',()=>settingsForm('personal'),'action')),card(el('h2','','Для пары'),el('p','',data.pair.currency+' · '+data.pair.tz),btn('Изменить настройки пары',()=>settingsForm('pair'),'action')),card(btn('Поддержка',()=>tg?.openTelegramLink('https://t.me/KucherAgent')),btn('Открыть бота',()=>tg?.openTelegramLink('https://t.me/PlansForTwoBot'))));return}
   if(page==='home'){
     const hero=card(el('div','heart','♡'),el('h1','',data.members.map(m=>m.name).join(' и ')));
