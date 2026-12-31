@@ -70,7 +70,7 @@ jobs:
           MINIAPP_ORIGIN: https://miniapp.test
         run: deno test --allow-env --allow-net=127.0.0.1:5432 tests/miniapp_integration_test.ts
   browser-ui:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
