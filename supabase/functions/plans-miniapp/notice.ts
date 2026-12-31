@@ -1,5 +1,5 @@
 // Only actions explicitly approved for partner notification. Secret gift plans never leave the API.
-export function notificationText(action:string, created:boolean, status?:string):string|null {
+export function notificationText(action:string, created:boolean, _status?:string):string|null {
   if(action.startsWith('create_')&&!created)return null;
   switch(action){
     case 'create_event':return '📅 Партнёр добавил событие.';
@@ -11,7 +11,7 @@ export function notificationText(action:string, created:boolean, status?:string)
     case 'edit_wish':return '📍 Партнёр изменил место.';
     case 'wish_status':return '📍 Партнёр обновил список мест.';
     case 'create_gift':return '🎁 Партнёр добавил желание.';
-    case 'gift_status':return status==='given'?'🎁 Партнёр отметил подарок подаренным.':null;
+    case 'gift_status':return null; // All gift status changes are silent, including given.
     default:return null;
   }
 }
