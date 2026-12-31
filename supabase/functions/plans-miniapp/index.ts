@@ -14,7 +14,7 @@ const json = (body: unknown, status: number, origin: string | null) => {
   return new Response(JSON.stringify(body),{status,headers});
 };
 
-Deno.serve(async (req) => {
+export async function handleMiniApp(req: Request): Promise<Response> {
   const origin = req.headers.get('origin');
   const allowed = Deno.env.get('MINIAPP_ORIGIN');
   if (!allowed || !origin || origin !== allowed) return json({error:'origin_not_allowed'},403,null);
@@ -235,4 +235,6 @@ Deno.serve(async (req) => {
     console.error('miniapp_snapshot_failed');
     return json({error:'server_error'},500,origin);
   }
-});
+}
+
+if (import.meta.main) Deno.serve(handleMiniApp);
