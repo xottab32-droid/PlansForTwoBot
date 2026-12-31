@@ -5,6 +5,8 @@ import { parseEventEdit } from './event-edit.ts';
 import { parseGoalChange } from './goal-change.ts';
 import { parseCreate, fingerprint } from './create-record.ts';
 import { parseRecordChange } from './record-change.ts';
+import { parseSettings } from './settings.ts';
+import { notificationText, sendNotice } from './notice.ts';
 
 const json = (body: unknown, status: number, origin: string | null) => {
   const headers = new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff'});
@@ -32,7 +34,7 @@ Deno.serve(async (req) => {
     if (!id) return json({error:'unauthorized'},401,origin);
 
     const action = input?.action ?? 'snapshot';
-    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive'].includes(action)) return json({error:'invalid_action'},400,origin);
+    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive','settings'].includes(action)) return json({error:'invalid_action'},400,origin);
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
 
@@ -45,18 +47,34 @@ Deno.serve(async (req) => {
     const changing = ['edit_wish','wish_status','edit_gift','gift_status','goal_archive'].includes(action);
     const change = changing ? parseRecordChange(action,input.record) : null;
     if (changing && !change) return json({error:'invalid_record'},400,origin);
+    const settings = action === 'settings' ? parseSettings(input.settings) : null;
+    if (action === 'settings' && !settings) return json({error:'invalid_settings'},400,origin);
     const expectedCouple = input?.expectedCouple;
     if (action !== 'snapshot' && (typeof expectedCouple !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(expectedCouple))) return json({error:'invalid_record'},400,origin);
     const digest = creation ? await fingerprint(creation) : '';
 
     // Keep membership lookup and scoped reads in one transaction. Lock the
     // membership row so a concurrent leave cannot invalidate the scope mid-read.
+    let created = false;
     const snapshot = await db().begin(async (tx: any) => {
-      const [me] = await tx`select tg_id::text as id, coalesce(display_name,first_name) as name, couple_id from p4t.users where tg_id = ${id} for share`;
+      let [me] = settings?.scope === 'personal' ? await tx`select tg_id::text as id,coalesce(display_name,first_name) as name,couple_id,display_name,quiet,news,widgets,xmin::text as version from p4t.users where tg_id=${id} for update` : await tx`select tg_id::text as id,coalesce(display_name,first_name) as name,couple_id,display_name,quiet,news,widgets,xmin::text as version from p4t.users where tg_id=${id} for share`;
       if (!me || !me.couple_id) return {state:'no_pair'};
-      const [pair] = await tx`select id::text,currency,tz,(now() at time zone tz)::date::text as today from p4t.couples where id = ${me.couple_id}`;
+      let [pair] = await tx`select id::text,currency,tz,remind_hour,remind_days,xmin::text as version,(now() at time zone tz)::date::text as today from p4t.couples where id = ${me.couple_id}`;
       if (!pair) return {state:'no_pair'};
       if (action !== 'snapshot' && pair.id !== expectedCouple) return {state:'request_conflict'};
+      // Profile and pair settings use the same explicitly scoped tables as bot
+      // settings, before entering the restricted role for business records.
+      if(settings?.scope==='personal'){
+        const rows=await tx`update p4t.users set display_name=${settings.name},quiet=${settings.quiet},news=${settings.news},widgets=${settings.widgets},updated_at=now() where tg_id=${id} and couple_id=${me.couple_id} and xmin::text=${settings.version}
+          returning tg_id::text as id,coalesce(display_name,first_name) as name,couple_id,display_name,quiet,news,widgets,xmin::text as version`;
+        if(!rows.length)return {state:'record_conflict'};
+        me=rows[0];
+      }else if(settings?.scope==='pair'){
+        const rows=await tx`update p4t.couples set tz=${settings.tz},currency=${settings.currency},remind_hour=${settings.hour},remind_days=${'{'+settings.days.join(',')+'}'}::smallint[] where id=${me.couple_id} and xmin::text=${settings.version}
+          returning id::text,currency,tz,remind_hour,remind_days,xmin::text as version,(now() at time zone tz)::date::text as today`;
+        if(!rows.length)return {state:'record_conflict'};
+        pair=rows[0];
+      }
       const members = await tx`select tg_id::text as id,coalesce(display_name,first_name) as name from p4t.users where couple_id = ${me.couple_id} order by created_at,tg_id`;
       // A giver cannot SELECT FOR UPDATE the owner's gift under the UPDATE
       // policy. Lock only the verified partner's row before switching role.
@@ -86,15 +104,19 @@ Deno.serve(async (req) => {
             const [existing] = await tx`select fingerprint from p4t.miniapp_requests where couple_id=${me.couple_id} and user_id=${id} and request_id=${creation.request}`;
             if (!existing || existing.fingerprint !== digest) return {state:'request_conflict'};
           } else if (creation.action === 'create_event') {
+            created=true;
             await tx`insert into p4t.events(couple_id,kind,title,event_date,event_time,place,note,yearly,created_by,person_id)
               values (${me.couple_id},${creation.kind},${creation.title},${creation.date},${creation.time},${creation.place},${creation.note},${creation.yearly},${id},${person})`;
           } else if (creation.action === 'create_goal') {
+            created=true;
             await tx`insert into p4t.goals(couple_id,title,emoji,target,deadline,created_by)
               values (${me.couple_id},${creation.title},${creation.emoji},${creation.target}::numeric,${creation.deadline},${id})`;
           } else if (creation.action === 'create_wish') {
+            created=true;
             await tx`insert into p4t.wishes(couple_id,title,category,note,created_by)
               values (${me.couple_id},${creation.title},${creation.category},${creation.note},${id})`;
           } else if (creation.action === 'create_gift') {
+            created=true;
             await tx`insert into p4t.gifts(couple_id,owner_id,title,price,priority,url,note,category,occasion)
               values (${me.couple_id},${id},${creation.title},${creation.price}::numeric,${creation.priority},${creation.url},${creation.note},${creation.category},${creation.occasion})`;
           }
@@ -170,7 +192,7 @@ Deno.serve(async (req) => {
         ) h),'[]'::jsonb) as history from p4t.goals g order by g.archived,g.created_at desc`;
       const wishes = await tx`select id::text,title,category,note,done_at::text,xmin::text as version from p4t.wishes order by done_at nulls first,created_at desc`;
       const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,g.xmin::text as version,p.status as my_plan,p.xmin::text as plan_version from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
-      return {state:'ready',me:{id:me.id,name:me.name},pair,members,events,goals,wishes,gifts};
+      return {state:'ready',me:{id:me.id,name:me.name,display_name:me.display_name,quiet:me.quiet,news:me.news,widgets:me.widgets,version:me.version},pair,members,events,goals,wishes,gifts};
     });
     if (snapshot.state === 'event_conflict') return json({error:'event_conflict'},409,origin);
     if (snapshot.state === 'invalid_event') return json({error:'invalid_event'},400,origin);
@@ -180,7 +202,20 @@ Deno.serve(async (req) => {
     if (snapshot.state === 'request_conflict') return json({error:'request_conflict'},409,origin);
     if (snapshot.state === 'invalid_record') return json({error:'invalid_record'},400,origin);
     if (snapshot.state === 'record_conflict') return json({error:'record_conflict'},409,origin);
-    if ((edit || goalChange || creation || change) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
+    if ((edit || goalChange || creation || change || settings) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
+    if(snapshot.state==='ready'){
+      // Send only after commit; repeated creation receipts and stale edits
+      // cannot trigger another message. Re-check current membership and quiet.
+      const notice=notificationText(action,created,change?.action==='gift_status'?change.status:undefined);
+      if(notice){
+        let delivery='failed';
+        try{
+          const [recipient]=await db()`select p.tg_id::text as id,p.quiet from p4t.users a join p4t.users p on p.couple_id=a.couple_id and p.tg_id<>a.tg_id where a.tg_id=${id} and a.couple_id=${expectedCouple}`;
+          delivery=!recipient?'no_partner':await sendNotice(token,recipient.id,recipient.quiet,notice)?'sent':'failed';
+        }catch{/* Mutation is already committed; never turn delivery failure into a write failure. */}
+        return json({...snapshot,notification:delivery},200,origin);
+      }
+    }
     return json(snapshot,200,origin);
   } catch {
     // Do not log initData, user content, or connection details.
