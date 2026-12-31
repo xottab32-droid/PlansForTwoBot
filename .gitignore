@@ -1,2 +1,7 @@
 deno.lock
 .env
+
+# Telegram Serverless credentials and local state
+.tgcloud/
+.env.*
+!.env.example
