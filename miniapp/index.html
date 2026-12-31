@@ -13,6 +13,34 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}button{font:inherit;color:inherit;cursor:pointer}header,main{max-width:680px;margin:auto;padding:16px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:max(18px,env(safe-area-inset-top))}header strong{font-size:19px}main{padding-bottom:calc(100px + env(safe-area-inset-bottom));display:grid;gap:12px}h1,h2,p{margin:0}h1{font-size:27px;line-height:1.2}h2{font-size:17px}p,small{color:var(--muted)}.card{padding:16px;border-radius:20px;background:var(--panel);display:grid;gap:8px}.hero{text-align:center;padding:25px 16px}.heart{font-size:36px;color:var(--accent)}.big{font-size:36px;font-weight:750;line-height:1.1}.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{border:0;text-align:left;min-height:100px}.tile strong{font-size:18px}.bar{height:8px;border-radius:20px;background:var(--bg);overflow:hidden}.bar div{height:100%;background:var(--accent);border-radius:20px}.tag{font-size:12px;font-weight:600;color:var(--muted)}.action{border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);padding:10px 14px}.iconbtn{border:0;background:var(--panel);border-radius:12px;padding:8px 12px}.row{display:flex;justify-content:space-between;gap:8px;align-items:center}.tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs .selected{background:var(--accent);color:var(--on-accent)}nav{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid color-mix(in srgb,var(--muted) 20%,transparent);display:flex;justify-content:center;padding:7px 3px calc(7px + env(safe-area-inset-bottom));z-index:5}nav button{min-width:0;width:20%;max-width:136px;display:grid;justify-items:center;gap:2px;background:none;border:0;color:var(--muted);font-size:11px;padding:6px 1px}nav button span{font-size:22px}nav button[aria-current=page]{color:var(--accent);font-weight:750}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.5;cursor:default}
 
 .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.calendar small{padding:4px 0}.day{position:relative;min-height:42px;border:0;border-radius:10px;background:transparent;padding:4px 0 11px}.day.today{outline:1px solid var(--accent)}.day.chosen{background:var(--accent);color:var(--on-accent)}.day.has-events:after{content:'';position:absolute;bottom:5px;left:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:currentColor}dialog{border:0;border-radius:20px;padding:18px;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--panel);color:var(--text)}dialog::backdrop{background:#0007}dialog form,dialog label{display:grid;gap:6px}dialog form{gap:12px}dialog input,dialog textarea,dialog select{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--muted);border-radius:10px;padding:10px}.danger{color:#d84c52}.danger:focus-visible{outline-color:#d84c52}dialog input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}dialog textarea{min-height:80px;resize:vertical}.form-error{color:var(--text);font-size:14px}.form-actions{display:flex;gap:8px;justify-content:flex-end}
+
+/* Android CoupleWidget defaults: #683470 → #304F8D, white text, #FF9ABA icons.
+   Keep the same gradient and corner radius, with accessible light/dark surroundings. */
+:root{--widget-start:#683470;--widget-end:#304F8D;--widget-icon:#FF9ABA;--widget-gradient:linear-gradient(90deg,var(--widget-start),var(--widget-end));--bg:#f4eff7;--panel:#fff;--text:#29243c;--muted:#625d74;--accent:#925175;--on-accent:#fff;--line:#e4dbe9;--soft:#f1e8f3;--shadow:0 3px 14px #35234810;--bar-track:#e5dbe9;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-scheme=light]){--bg:#18182a;--panel:#25243a;--text:#f7effa;--muted:#c5bdd7;--accent:#ffb1cc;--on-accent:#41243b;--line:#403b55;--soft:#352b45;--shadow:0 3px 14px #0002;--bar-track:#403b55;color-scheme:dark}}
+:root[data-scheme=dark]{--bg:#18182a;--panel:#25243a;--text:#f7effa;--muted:#c5bdd7;--accent:#ffb1cc;--on-accent:#41243b;--line:#403b55;--soft:#352b45;--shadow:0 3px 14px #0002;--bar-track:#403b55;color-scheme:dark}
+body{background:radial-gradient(ellipse at 10% 0%,color-mix(in srgb,var(--widget-start) 12%,transparent),transparent 380px),var(--bg);font-size:15px;line-height:1.4}
+header,main{padding:10px 14px}header{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:6px;gap:8px}header strong{font-size:17px;font-weight:750;color:var(--text)}header .iconbtn{width:42px;height:42px;padding:0;display:grid;place-items:center}
+main{gap:10px;padding-bottom:calc(86px + env(safe-area-inset-bottom))}h1{font-size:24px}h2{font-size:16px}.card{border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:13px;gap:7px}.iconbtn{background:var(--soft);border:1px solid var(--line);border-radius:13px}.action{font-weight:650;border-radius:13px}.danger{color:#b43e53}:root[data-scheme=dark] .danger{color:#ff9daf}@media(prefers-color-scheme:dark){:root:not([data-scheme=light]) .danger{color:#ff9daf}}
+.bar{height:8px;background:var(--bar-track)}.bar div{background:linear-gradient(90deg,#925175,#536eaf)}
+nav{background:var(--panel);border-color:var(--line);box-shadow:0 -4px 20px #0001}nav button{padding:5px 1px;min-height:48px}nav button span{font-size:21px;line-height:1.15}nav button[aria-current=page] span{background:var(--soft);border-radius:11px;padding:2px 12px}
+dialog{border:1px solid var(--line);box-shadow:0 12px 60px #0004;border-radius:22px}
+.hero.widget-surface,.widget-surface{background:var(--widget-gradient);color:#fff;border:1px solid #ffffff3d;border-radius:22px;box-shadow:0 4px 14px #30204c20}
+.widget-surface p,.widget-surface small{color:#fff;opacity:.9}.widget-surface .heart{color:var(--widget-icon)}
+.hero.widget-surface{display:grid;grid-template-columns:52px minmax(0,1fr);align-items:center;text-align:left;gap:12px;padding:14px 16px}
+.hero .heart{font-size:37px;line-height:1;text-align:center}.hero .big{font-size:30px;font-weight:780;line-height:1.12;letter-spacing:-.7px}.hero h1{font-size:15px;font-weight:600;line-height:1.3}.hero-details{display:grid;gap:3px;min-width:0}.hero-details p{font-size:12px}
+.home-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 2px 0}.home-heading h2{font-size:16px;font-weight:750}.home-link{background:none;border:0;color:var(--accent);font-weight:650;font-size:13px;min-height:42px;padding:5px 0 5px 8px;white-space:nowrap}
+.home-events{padding:0 12px;gap:0;overflow:hidden}
+.home-event{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:9px;align-items:center;text-align:left;color:#fff;background:none;border:0;padding:10px 0;min-height:57px;width:100%;border-radius:0}
+.home-event+.home-event{border-top:1px solid #ffffff33}.home-event:focus-visible{outline:2px solid #fff;outline-offset:-2px;border-radius:8px}
+.event-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:12px;background:#ffffff1a;color:var(--widget-icon);font-size:21px;font-weight:750}
+.event-info{display:grid;gap:2px;min-width:0}.event-info strong{font-size:14px;line-height:1.3;overflow-wrap:anywhere}.event-info small{font-size:12px;line-height:1.25}
+.event-when{color:#fff;font-size:11px;text-align:right;max-width:72px;white-space:normal;line-height:1.2}
+.home-goal{padding:13px 15px;gap:8px}.home-goal-title{display:flex;align-items:center;justify-content:space-between;gap:8px}.home-goal-title strong{min-width:0;overflow-wrap:anywhere;font-size:15px}.home-goal-title span{font-weight:700;font-size:13px;white-space:nowrap;color:#fff}
+.home-goal-amount{display:grid;gap:2px}.home-goal-amount strong{font-size:23px;font-weight:780;line-height:1.16;letter-spacing:-.45px}.home-goal-amount small,.home-goal p{font-size:12px}
+.home-goal .bar{background:#ffffff33;height:8px}.home-goal .bar div{background:#FFB1CC}.home-goal .bar.complete div{background:#b4f1c7}
+.home-goal p{overflow-wrap:anywhere}.home-empty{padding:13px;font-size:14px}
+@media(max-width:350px){header,main{padding-left:10px;padding-right:10px}.home-event{grid-template-columns:30px minmax(0,1fr) auto;gap:6px}.event-icon{width:30px;height:30px}.event-when{max-width:56px}.hero .big{font-size:26px}.home-goal-amount strong{font-size:21px}}
 </style>
 </head>
 <body>
@@ -22,6 +50,8 @@
 <script type="module">
 const api='https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp';
 const tg=window.Telegram?.WebApp;
+function syncTheme(){const scheme=tg?.colorScheme;if(scheme==='dark'||scheme==='light')document.documentElement.dataset.scheme=scheme;else delete document.documentElement.dataset.scheme}
+syncTheme();tg?.onEvent?.('themeChanged',syncTheme);
 tg?.ready();tg?.expand();
 const root=document.querySelector('#content'),nav=document.querySelector('#nav'),refresh=document.querySelector('#refresh');
 const sections=[['home','⌂','Главная'],['events','▦','Календарь'],['goals','◎','Цели'],['wishes','⌖','Места'],['gifts','♡','Подарки']];
@@ -141,6 +171,37 @@ function editEvent(e){
     finally{busy=false;loading=false;refresh.disabled=false;cancel.disabled=false;save.disabled=save.dataset.conflict==='1';for(const f of Object.values(fields))f.disabled=false;render()}
   });
   dialog.showModal();
+}
+// Home uses read-only summaries; all edit/delete actions stay in the calendar.
+const eventIcons={date:'♥',birthday:'🎂',anniversary:'♥',relationship:'♥',important:'▦',trip:'✈'};
+function openEventDay(e){const day=e.next||e.event_date;month=day.slice(0,7);selectedDay=day;go('events')}
+function homeEventCard(e){
+  const next=e.next||e.event_date,left=days(data.pair.today,next);
+  const when=left===0?'Сегодня':left===1?'Завтра':left>1?'Через '+left+' дн.':'';
+  const b=btn('',()=>openEventDay(e),'home-event');
+  const icon=el('span','event-icon',eventIcons[e.kind]||'▦');icon.setAttribute('aria-hidden','true');
+  const info=el('span','event-info');info.append(el('strong','',e.title),el('small','',date(next)+(e.event_time?' · '+e.event_time.slice(0,5):'')));
+  b.append(icon,info,el('span','event-when',when));b.setAttribute('aria-label',e.title+', '+date(next)+(e.event_time?', '+e.event_time.slice(0,5):'')+', открыть календарь');return b;
+}
+function homeHeading(label,link,to){
+  const n=el('div','home-heading');n.append(el('h2','',label),btn(link+' ›',()=>go(to),'home-link'));return n;
+}
+function goalSummary(g){
+  // Convert the database's decimal strings to integer cents before subtraction.
+  const cents=v=>{const n=Math.round(Number(v)*100);return Number.isSafeInteger(n)?n:0};
+  const target=cents(g.target),saved=cents(g.saved);
+  const remaining=Math.max(0,target-saved);
+  const pct=target>0?Math.max(0,Math.min(100,saved/target*100)):0;
+  return {target,saved,remaining,pct,complete:target>0&&saved>=target};
+}
+function homeGoalCard(g){
+  const {target,saved,remaining,pct,complete}=goalSummary(g);
+  const n=el('section','card widget-surface home-goal');
+  const head=el('div','home-goal-title');head.append(el('strong','',(g.emoji||'🎯')+' '+g.title),el('span','',Math.floor(pct)+'%'));
+  const amount=el('div','home-goal-amount');amount.append(el('strong','',money(saved/100)),el('small','','Накоплено из '+money(target/100)));
+  const bar=el('div','bar'+(complete?' complete':'')),fill=el('div');fill.style.width=pct+'%';bar.append(fill);
+  bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Накопления: '+g.title);bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pct));bar.setAttribute('aria-valuetext',money(saved/100)+' из '+money(target/100));
+  n.append(head,amount,bar,el('p','',complete?'✓ Цель достигнута · осталось '+money(0):'Осталось '+money(remaining/100)));return n;
 }
 function eventCard(e){const parts=[el('h2','',e.title),el('p','',date(e.next||e.event_date)+(e.event_time?' · '+e.event_time.slice(0,5):'')+(e.yearly?' · ежегодно':''))];if(e.place)parts.push(el('small','',e.place));if(e.note)parts.push(el('p','',e.note));if(e.version)parts.push(btn('Изменить',()=>editEvent(e)));if(e.delete_version)parts.push(deleteButton('delete_event',{...e,version:e.delete_version},'Удалить событие?'));return card(...parts)}
 function changeGoal(g,type,sign=1){
@@ -289,19 +350,24 @@ function render(){
   if(data.notification==='queued')root.append(empty('Изменения сохранены. Уведомление партнёру поставлено в очередь.'));
   if(page==='settings'){root.append(title('Настройки'),card(el('h2','','Личные'),el('p','',data.me.name),btn('Изменить личные настройки',()=>settingsForm('personal'),'action')),card(el('h2','','Для пары'),el('p','',data.pair.currency+' · '+data.pair.tz),btn('Изменить настройки пары',()=>settingsForm('pair'),'action')),card(btn('Поддержка',()=>tg?.openTelegramLink('https://t.me/KucherAgent')),btn('Открыть бота',()=>tg?.openTelegramLink('https://t.me/PlansForTwoBot'))));return}
   if(page==='home'){
-    const hero=card(el('div','heart','♡'),el('h1','',data.members.map(m=>m.name).join(' и ')));
-    hero.classList.add('hero');const rel=data.events.filter(e=>e.kind==='relationship'&&e.event_date<=data.pair.today).sort((a,b)=>a.event_date.localeCompare(b.event_date))[0];
-    hero.append(rel?el('div','big',days(rel.event_date,data.pair.today)+' дн.'):el('p','','Добавьте дату начала отношений в боте'));
-    if(rel)hero.append(el('p','','Вместе с '+date(rel.event_date)));
-    root.append(hero);
-    const next=upcoming(),dateEvent=next.find(e=>e.kind==='date'),important=next.find(e=>e.kind!=='date'),tiles=el('div','tiles');
-    tiles.append(tile('💕 Свидание',dateEvent?date(dateEvent.next):'Не запланировано','events'),tile('📅 События',important?date(important.next):'Нет ближайших','events'),tile('🎯 Цели',data.goals.filter(g=>!g.archived).length+' активных','goals'),tile('🎁 Подарки',data.gifts.filter(g=>!g.received_at).length+' желаний','gifts'));
-    root.append(tiles,el('h2','','Ближайшие события'),...(next.length?next.slice(0,3).map(eventCard):[empty('Пока нет событий')]));
+    const rel=data.events.filter(e=>e.kind==='relationship'&&e.event_date<=data.pair.today).sort((a,b)=>a.event_date.localeCompare(b.event_date))[0];
+    const hero=el('section','card hero widget-surface'),heart=el('span','heart','♥'),details=el('div','hero-details');
+    heart.setAttribute('aria-hidden','true');details.append(el('h1','',data.members.map(m=>m.name).join(' и ')));
+    details.append(rel?el('div','big',days(rel.event_date,data.pair.today)+' дн.'):el('p','','Добавьте дату начала отношений в календаре'));
+    if(rel)details.append(el('p','','Вместе с '+date(rel.event_date)));
+    hero.append(heart,details);root.append(hero);
+    const next=upcoming(),goals=data.goals.filter(g=>!g.archived);
+    root.append(homeHeading('Ближайшие события','Календарь','events'));
+    if(next.length){const list=el('section','card widget-surface home-events');list.append(...next.slice(0,3).map(homeEventCard));root.append(list)}
+    else root.append(el('p','card home-empty','Пока нет ближайших событий'));
+    root.append(homeHeading('Накопления',goals.length>2?'Все цели ('+goals.length+')':'Все цели','goals'));
+    if(goals.length)root.append(...goals.slice(0,2).map(homeGoalCard));
+    else root.append(el('p','card home-empty','Пока нет активных целей'));
   }else if(page==='events'){const next=upcoming(),past=data.events.filter(e=>!e.yearly&&e.event_date<data.pair.today).slice().reverse();root.append(title('Календарь'),btn('+ Добавить событие',()=>createRecord('create_event'),'action'),...calendar(),el('h2','','Предстоящие'),...(next.length?next.map(eventCard):[empty('Нет предстоящих событий')]));if(past.length)root.append(el('h2','','Прошедшие'),...past.map(eventCard));}
   else if(page==='goals'){root.append(title('Наши цели'),btn('+ Новая цель',()=>createRecord('create_goal'),'action'),...(data.goals.length?data.goals.map(goalCard):[empty('Пока нет целей')]));}
   else if(page==='wishes'){root.append(title('Хочу сходить'),btn('+ Добавить место',()=>createRecord('create_wish'),'action'),...(data.wishes.length?data.wishes.map(wishCard):[empty('Пока нет мест')]));}
   else if(page==='gifts'){root.append(title('Желания и подарки'));const tabs=el('div','tabs');for(const [id,label] of [['mine','Мои'],['partner','Партнёра']])tabs.append(btn(label,()=>{giftTab=id;render()},'iconbtn'+(giftTab===id?' selected':'')));root.append(tabs);if(giftTab==='mine')root.append(btn('+ Моё желание',()=>createRecord('create_gift'),'action'));const gifts=data.gifts.filter(g=>(g.owner_id===data.me.id)===(giftTab==='mine'));root.append(...(gifts.length?gifts.map(giftCard):[empty('В этом списке пока ничего нет')]));}
-  root.append(el('small','','Тестовая версия · часть действий пока в боте.'));
+  if(page!=='home')root.append(el('small','','Часть действий доступна в боте.'));
 }
 async function load(){if(loading)return;error='';if(!tg?.initData){data=null;error='Запусти Mini App из Telegram.';render();return}loading=true;render();try{const res=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData}),cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok){if(res.status===401)throw new Error('Сессия истекла. Закрой Mini App и открой снова.');throw new Error('Сервис временно недоступен.')}const value=await res.json();if(!['ready','no_pair'].includes(value.state))throw new Error('Не удалось получить данные.');data=value;}catch(e){data=null;error=e.message||'Проверь подключение к интернету.'}finally{loading=false;render()}}
 document.querySelector('#settings').addEventListener('click',()=>{if(!loading&&data?.state==='ready')go('settings')});refresh.addEventListener('click',load);load();
