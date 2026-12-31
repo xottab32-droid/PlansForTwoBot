@@ -6,6 +6,10 @@ export function parseRecordChange(action:unknown, raw:unknown) {
   if(!raw||typeof raw!=='object')return null;
   const v=raw as Record<string,unknown>,id=v.id,version=v.version;
   if(typeof id!=='string'||!/^[1-9]\d{0,18}$/.test(id)||BigInt(id)>9223372036854775807n||!validVersion(version))return null;
+  if(action==='delete_event'||action==='delete_goal'||action==='delete_wish'||action==='delete_gift'){
+    if(v.confirm!==true)return null;
+    return {action,id,version} as const;
+  }
   if(action==='edit_wish'){
     const record=parseCreate('create_wish',v,validationId);
     if(!record||record.action!=='create_wish')return null;
