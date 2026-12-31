@@ -1,7 +1,7 @@
 // Real API + isolated PostgreSQL, fake Telegram transport. Never use production.
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import { createHmac } from 'node:crypto';
-import { db, closeDb } from '../supabase/functions/plans-for-two/db.ts';
+import { db, closeDb, inCouple } from '../supabase/functions/plans-for-two/db.ts';
 import { deliverPending } from '../supabase/functions/plans-for-two/cron.ts';
 import { handleMiniApp } from '../supabase/functions/plans-miniapp/handler.ts';
 
@@ -59,6 +59,14 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     await call(710001,'create_event',{...event,record:{...event.record,title:'Changed'}},409);
     await call(710001,'create_event',{...event,expectedCouple:b.id},409);
     assertEquals((await call(710003)).events.length,0);
+    const ownReceipts=await inCouple(a.id,tx=>tx`select request_id from p4t.miniapp_requests`,710001) as any[];
+    const partnerReceipts=await inCouple(a.id,tx=>tx`select request_id from p4t.miniapp_requests`,710002) as any[];
+    const foreignReceipts=await inCouple(b.id,tx=>tx`select request_id from p4t.miniapp_requests`,710003) as any[];
+    assertEquals(ownReceipts.length,1);assertEquals(partnerReceipts.length,0);assertEquals(foreignReceipts.length,0);
+    for(const role of ['anon','authenticated','service_role']){
+      const [grant]=await sql`select has_table_privilege(${role},'p4t.miniapp_requests','SELECT') as allowed`;
+      assertEquals(grant.allowed,false);
+    }
     const e=s1.events[0];
     const edit={id:e.id,version:e.version,title:'New dinner',date,time:'20:00',place:'Cafe',note:'test'};
     await call(710003,'edit_event',{event:edit},409);
@@ -105,7 +113,8 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     w=snap.wishes[0];assert(w.done_at);
     await call(710001,'delete_wish',{record:{id:w.id,version:w.version,confirm:false}},400);
     snap=await call(710001,'delete_wish',{record:{id:w.id,version:w.version,confirm:true}});assertEquals(snap.wishes.length,0);
-    snap=await call(710001,'create_gift',create('create_gift',{title:'Book',price:'12.50',priority:'2',category:'other',occasion:'any'}));
+    snap=await call(710001,'create_gift',create('create_gift',{title:'Book',price:'12.50',priority:'2',category:'other',occasion:'any',url:'https://example.com/book'}));
+    assertEquals(snap.gifts[0].url,'https://example.com/book');
     await deliverPending(100);
     let gift=snap.gifts[0];const mark=calls.length;
     const queuedBefore=(await sql`select count(*)::int as n from p4t.reminder_deliveries where couple_id=${a.id}`)[0].n;
