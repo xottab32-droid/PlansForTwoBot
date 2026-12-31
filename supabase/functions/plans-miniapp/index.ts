@@ -4,6 +4,7 @@ import { verifyInitData } from './auth.ts';
 import { parseEventEdit } from './event-edit.ts';
 import { parseGoalChange } from './goal-change.ts';
 import { parseCreate, fingerprint } from './create-record.ts';
+import { parseRecordChange } from './record-change.ts';
 
 const json = (body: unknown, status: number, origin: string | null) => {
   const headers = new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff'});
@@ -31,7 +32,7 @@ Deno.serve(async (req) => {
     if (!id) return json({error:'unauthorized'},401,origin);
 
     const action = input?.action ?? 'snapshot';
-    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift'].includes(action)) return json({error:'invalid_action'},400,origin);
+    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive'].includes(action)) return json({error:'invalid_action'},400,origin);
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
 
@@ -41,8 +42,11 @@ Deno.serve(async (req) => {
     const creating = ['create_event','create_goal','create_wish','create_gift'].includes(action);
     const creation = creating ? parseCreate(action,input.record,input.requestId) : null;
     if (creating && !creation) return json({error:'invalid_record'},400,origin);
+    const changing = ['edit_wish','wish_status','edit_gift','gift_status','goal_archive'].includes(action);
+    const change = changing ? parseRecordChange(action,input.record) : null;
+    if (changing && !change) return json({error:'invalid_record'},400,origin);
     const expectedCouple = input?.expectedCouple;
-    if (creating && (typeof expectedCouple !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(expectedCouple))) return json({error:'invalid_record'},400,origin);
+    if (action !== 'snapshot' && (typeof expectedCouple !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(expectedCouple))) return json({error:'invalid_record'},400,origin);
     const digest = creation ? await fingerprint(creation) : '';
 
     // Keep membership lookup and scoped reads in one transaction. Lock the
@@ -52,7 +56,16 @@ Deno.serve(async (req) => {
       if (!me || !me.couple_id) return {state:'no_pair'};
       const [pair] = await tx`select id::text,currency,tz,(now() at time zone tz)::date::text as today from p4t.couples where id = ${me.couple_id}`;
       if (!pair) return {state:'no_pair'};
+      if (action !== 'snapshot' && pair.id !== expectedCouple) return {state:'request_conflict'};
       const members = await tx`select tg_id::text as id,coalesce(display_name,first_name) as name from p4t.users where couple_id = ${me.couple_id} order by created_at,tg_id`;
+      // A giver cannot SELECT FOR UPDATE the owner's gift under the UPDATE
+      // policy. Lock only the verified partner's row before switching role.
+      // No gift data is returned by this privileged lookup; all subsequent
+      // reads and writes run as p4t_app (gift_given is the existing guarded RPC).
+      if (change?.action === 'gift_status') {
+        const locked = await tx`select id from p4t.gifts where id=${change.id} and couple_id=${me.couple_id} and owner_id<>${id} for update`;
+        if (!locked.length) return {state:'record_conflict'};
+      }
       await tx`select set_config('p4t.couple',${me.couple_id},true),set_config('p4t.user',${String(id)},true)`;
       await tx`set local role p4t_app`;
       if (creation) {
@@ -117,6 +130,36 @@ Deno.serve(async (req) => {
           when coalesce((select sum(amount) from p4t.contributions where goal_id=g.id),0) >= g.target then coalesce(g.achieved_at,now())
           else null end where g.id = ${g.id}`;
       }
+      if (change?.action === 'edit_wish') {
+        const rows=await tx`update p4t.wishes set title=${change.title},category=${change.category},note=${change.note} where id=${change.id} and xmin::text=${change.version} returning id`;
+        if(!rows.length)return {state:'record_conflict'};
+      } else if (change?.action === 'wish_status') {
+        const rows=await tx`update p4t.wishes set done_at=case when ${change.done} then coalesce(done_at,now()) else null end where id=${change.id} and xmin::text=${change.version} returning id`;
+        if(!rows.length)return {state:'record_conflict'};
+      } else if (change?.action === 'goal_archive') {
+        const rows=await tx`update p4t.goals set archived=${change.archived} where id=${change.id} and xmin::text=${change.version} returning id`;
+        if(!rows.length)return {state:'record_conflict'};
+      } else if (change?.action === 'edit_gift') {
+        const rows=await tx`update p4t.gifts set title=${change.title},price=${change.price}::numeric,priority=${change.priority},url=${change.url},note=${change.note},category=${change.category},occasion=${change.occasion},updated_at=clock_timestamp()
+          where id=${change.id} and owner_id=${id} and received_at is null and xmin::text=${change.version} returning id`;
+        if(!rows.length)return {state:'record_conflict'};
+      } else if (change?.action === 'gift_status') {
+        const [gift]=await tx`select id,xmin::text as version from p4t.gifts where id=${change.id} and owner_id<>${id} and received_at is null`;
+        if(!gift||gift.version!==change.version)return {state:'record_conflict'};
+        const [plan]=await tx`select status,xmin::text as version from p4t.gift_plans where gift_id=${change.id} and giver_id=${id} for update`;
+        if((plan?.version??null)!==change.planVersion)return {state:'record_conflict'};
+        if(change.status==='given'){
+          const [result]=await tx`select p4t.gift_given(${change.id}::bigint) as ok`;
+          if(!result?.ok)return {state:'record_conflict'};
+        }else if(change.status==='clear'){
+          if(plan)await tx`delete from p4t.gift_plans where gift_id=${change.id} and giver_id=${id}`;
+        }else if(plan){
+          await tx`update p4t.gift_plans set status=${change.status},updated_at=now(),remind_on=case when ${change.status}='bought' then null else remind_on end where gift_id=${change.id} and giver_id=${id}`;
+        }else{
+          const inserted=await tx`insert into p4t.gift_plans(gift_id,couple_id,giver_id,status) values(${change.id},${me.couple_id},${id},${change.status}) on conflict(gift_id) do nothing returning gift_id`;
+          if(!inserted.length)return {state:'record_conflict'};
+        }
+      }
       const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,updated_at::text as version from p4t.events order by event_date,id`;
       const goals = await tx`select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.xmin::text as version,
         coalesce((select sum(c.amount) from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id),0)::text as saved,
@@ -125,8 +168,8 @@ Deno.serve(async (req) => {
           select c.id as sort_id,c.user_id::text,c.amount::text,c.comment,to_char(c.created_at at time zone ${pair.tz},'DD.MM.YYYY HH24:MI') as local_time
           from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id order by c.created_at desc,c.id desc limit 20
         ) h),'[]'::jsonb) as history from p4t.goals g order by g.archived,g.created_at desc`;
-      const wishes = await tx`select id::text,title,category,note,done_at::text from p4t.wishes order by done_at nulls first,created_at desc`;
-      const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,p.status as my_plan from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
+      const wishes = await tx`select id::text,title,category,note,done_at::text,xmin::text as version from p4t.wishes order by done_at nulls first,created_at desc`;
+      const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,g.xmin::text as version,p.status as my_plan,p.xmin::text as plan_version from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
       return {state:'ready',me:{id:me.id,name:me.name},pair,members,events,goals,wishes,gifts};
     });
     if (snapshot.state === 'event_conflict') return json({error:'event_conflict'},409,origin);
@@ -136,7 +179,8 @@ Deno.serve(async (req) => {
     if (snapshot.state === 'invalid_goal') return json({error:'invalid_goal'},400,origin);
     if (snapshot.state === 'request_conflict') return json({error:'request_conflict'},409,origin);
     if (snapshot.state === 'invalid_record') return json({error:'invalid_record'},400,origin);
-    if ((edit || goalChange || creation) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
+    if (snapshot.state === 'record_conflict') return json({error:'record_conflict'},409,origin);
+    if ((edit || goalChange || creation || change) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
     return json(snapshot,200,origin);
   } catch {
     // Do not log initData, user content, or connection details.
