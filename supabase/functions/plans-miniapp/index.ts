@@ -2,6 +2,7 @@
 import { db } from '../plans-for-two/db.ts';
 import { verifyInitData } from './auth.ts';
 import { parseEventEdit } from './event-edit.ts';
+import { parseGoalChange } from './goal-change.ts';
 
 const json = (body: unknown, status: number, origin: string | null) => {
   const headers = new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff'});
@@ -29,9 +30,12 @@ Deno.serve(async (req) => {
     if (!id) return json({error:'unauthorized'},401,origin);
 
     const action = input?.action ?? 'snapshot';
-    if (action !== 'snapshot' && action !== 'edit_event') return json({error:'invalid_action'},400,origin);
+    if (!['snapshot','edit_event','edit_goal','contribution'].includes(action)) return json({error:'invalid_action'},400,origin);
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
+
+    const goalChange = action === 'edit_goal' || action === 'contribution' ? parseGoalChange(action,input.goal) : null;
+    if ((action === 'edit_goal' || action === 'contribution') && !goalChange) return json({error:'invalid_goal'},400,origin);
 
     // Keep membership lookup and scoped reads in one transaction. Lock the
     // membership row so a concurrent leave cannot invalidate the scope mid-read.
@@ -54,15 +58,43 @@ Deno.serve(async (req) => {
           where id = ${edit.id} and updated_at::text = ${edit.version} returning id`;
         if (!updated.length) return {state:'event_conflict'};
       }
+      if (goalChange) {
+        // Same lock order as addContribution in the bot. Each successful write
+        // changes xmin, making a repeated submission with the old version a 409.
+        const [g] = await tx`select id,archived,deadline::text,xmin::text as version from p4t.goals where id = ${goalChange.id} for update`;
+        if (!g || g.version !== goalChange.version) return {state:'goal_conflict'};
+        if (goalChange.type === 'contribution') {
+          if (g.archived) return {state:'goal_conflict'};
+          const [balance] = await tx`select coalesce(sum(amount),0) + ${goalChange.amount}::numeric >= 0 as ok from p4t.contributions where goal_id = ${g.id}`;
+          if (!balance.ok) return {state:'insufficient_balance'};
+          await tx`insert into p4t.contributions(couple_id,goal_id,user_id,amount,comment) values (${me.couple_id},${g.id},${id},${goalChange.amount}::numeric,${goalChange.comment})`;
+        } else {
+          if (goalChange.deadline && goalChange.deadline <= pair.today && goalChange.deadline !== g.deadline) return {state:'invalid_goal'};
+          await tx`update p4t.goals set title = ${goalChange.title},target = ${goalChange.target}::numeric,deadline = ${goalChange.deadline} where id = ${g.id}`;
+        }
+        // Keep the bot's achieved_at invariant, including withdrawals.
+        await tx`update p4t.goals g set achieved_at = case
+          when coalesce((select sum(amount) from p4t.contributions where goal_id=g.id),0) >= g.target then coalesce(g.achieved_at,now())
+          else null end where g.id = ${g.id}`;
+      }
       const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,updated_at::text as version from p4t.events order by event_date,id`;
-      const goals = await tx`select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,coalesce(sum(c.amount),0)::text as saved from p4t.goals g left join p4t.contributions c on c.goal_id=g.id and c.couple_id=g.couple_id group by g.id order by g.archived,g.created_at desc`;
+      const goals = await tx`select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.xmin::text as version,
+        coalesce((select sum(c.amount) from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id),0)::text as saved,
+        (select count(*)::int from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id) as operation_count,
+        coalesce((select jsonb_agg(to_jsonb(h) order by h.sort_id desc) from (
+          select c.id as sort_id,c.user_id::text,c.amount::text,c.comment,to_char(c.created_at at time zone ${pair.tz},'DD.MM.YYYY HH24:MI') as local_time
+          from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id order by c.created_at desc,c.id desc limit 20
+        ) h),'[]'::jsonb) as history from p4t.goals g order by g.archived,g.created_at desc`;
       const wishes = await tx`select id::text,title,category,note,done_at::text from p4t.wishes order by done_at nulls first,created_at desc`;
       const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.received_at::text,p.status as my_plan from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
       return {state:'ready',me:{id:me.id,name:me.name},pair,members,events,goals,wishes,gifts};
     });
     if (snapshot.state === 'event_conflict') return json({error:'event_conflict'},409,origin);
     if (snapshot.state === 'invalid_event') return json({error:'invalid_event'},400,origin);
-    if (edit && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
+    if (snapshot.state === 'goal_conflict') return json({error:'goal_conflict'},409,origin);
+    if (snapshot.state === 'insufficient_balance') return json({error:'insufficient_balance'},400,origin);
+    if (snapshot.state === 'invalid_goal') return json({error:'invalid_goal'},400,origin);
+    if ((edit || goalChange) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
     return json(snapshot,200,origin);
   } catch {
     // Do not log initData, user content, or connection details.
