@@ -36,7 +36,7 @@ export function parseCreate(action:unknown, raw:unknown, request:unknown) {
     if(action==='create_wish')return {action,request,title:str('title',100)!,category:choice('category',['food','cafe','show','walk','fun','trip','other']),note:str('note',500,true)} as const;
     if(action==='create_gift'){
       const url=str('url',500,true);
-      if(url){const parsed=new URL(url);if(!['http:','https:'].includes(parsed.protocol)||/\s/.test(url)||parsed.username||parsed.password)return null;}
+      if(url){const parsed=new URL(url);if(!/^https?:\/\/\S+$/.test(url)||!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)return null;}
       return {action,request,title:str('title',100)!,price:money('price',true),priority:Number(choice('priority',['1','2','3'])),url,note:str('note',500,true),category:choice('category',['tech','clothes','beauty','home','experience','other']),occasion:choice('occasion',['any','birthday','anniversary','newyear'])} as const;
     }
   }catch{return null}
