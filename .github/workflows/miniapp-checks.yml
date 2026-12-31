@@ -1,0 +1,36 @@
+name: Mini App checks
+on:
+  push:
+    branches: [feature/telegram-mini-app]
+  pull_request:
+    paths:
+      - 'miniapp/**'
+      - 'supabase/functions/plans-miniapp/**'
+      - 'docs/sql/miniapp-requests-draft.sql'
+      - '.github/workflows/miniapp-checks.yml'
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Mini App API
+        run: deno check supabase/functions/plans-miniapp/index.ts
+      - name: Unit tests (no production secrets or network)
+        run: deno test supabase/functions/plans-miniapp/
+      - name: Check browser JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path('miniapp/index.html').read_text()
+          script = re.search(r'<script type="module">(.*?)</script>', source, re.S)
+          assert script, 'missing module'
+          Path('/tmp/p4t-miniapp.mjs').write_text(script.group(1))
+          PY
+          node --check /tmp/p4t-miniapp.mjs
