@@ -35,7 +35,8 @@ async function readBody(req:Request):Promise<string|null>{
 
 export async function handleMiniApp(req: Request): Promise<Response> {
   const origin = req.headers.get('origin');
-  const allowed = Deno.env.get('MINIAPP_ORIGIN');
+  // Public, verified Telegram Serverless origin. Test/staging may override it.
+  const allowed = Deno.env.get('MINIAPP_ORIGIN') ?? 'https://app9173280998.tgcloud.ai';
   if (!allowed || !origin || origin !== allowed) return json({error:'origin_not_allowed'},403,null);
   if (req.method === 'OPTIONS') return new Response(null,{status:204,headers:{
     'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS',
