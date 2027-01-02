@@ -1,7 +1,9 @@
 # Mini App
-Отдельный интерфейс существующего бота. API — Supabase Edge Functions, данные — схема p4t. Новый хостинг — GitHub Pages, до переключения старый URL Telegram Serverless остаётся доступен. Vercel не требуется.
+Отдельный интерфейс существующего бота. API — Supabase Edge Functions, данные — схема p4t. Рабочий хостинг — GitHub Pages; прежний URL Telegram Serverless оставлен для временного отката. Vercel не требуется.
 
-## Переход на GitHub Pages (текущий план релиза)
+## Переход на GitHub Pages (завершён 02.01.2027)
+- PR #13 объединён, пять заданий CI прошли, plans-miniapp v5 активна. Первая публикация GitHub Pages (run 53330175663, повторный запуск) успешно прошла проверки браузера, CORS, неподписанных запросов и побайтовое сравнение HTML. Владелец подтвердил изменение адреса в BotFather и работу нового Mini App в Telegram. Основная функция plans-for-two осталась v14; БД и webhook не изменялись. Новые публикации не используют Telegram Serverless. Старый origin сохранён для отката; его удаление и отключение старого приложения — отдельная операция после подтверждения.
+
 - Целевой URL: https://xottab32-droid.github.io/PlansForTwoBot/; CORS Origin — https://xottab32-droid.github.io (без пути). Временно допускаются оба точных production origin, HMAC initData и RLS неизменны. Переопределение MINIAPP_ORIGIN для тестов остаётся изолированным.
 - В Settings → Pages → Build and deployment → Source выбрать GitHub Actions. Запустить workflow Publish Mini App to GitHub Pages с main, если первая публикация не стартовала сама. Workflow публикует только miniapp/index.html, тестирует браузер и API перед выпуском и сверяет итоговый HTML. Токены Telegram ему не нужны.
 - После успешного CI и публикации в BotFather заменить URL Main Mini App и URL кнопки меню (если настроена) на новый. Не отключать приложение Serverless через BotFather до проверки нового адреса; это может снова затронуть вебхук. Не запускать tgcloud push или sync. Старый адрес оставлен для отката.
