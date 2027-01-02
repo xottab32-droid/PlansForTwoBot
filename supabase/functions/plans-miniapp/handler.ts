@@ -1,5 +1,6 @@
 // Telegram Mini App: authenticated snapshots and scoped mutations. No webhook changes.
 import { db } from '../plans-for-two/db.ts';
+import { collectStats } from '../plans-for-two/admin_stats.ts';
 import { verifyInitData } from './auth.ts';
 import { parseEventEdit } from './event-edit.ts';
 import { parseGoalChange } from './goal-change.ts';
@@ -56,6 +57,14 @@ export async function handleMiniApp(req: Request): Promise<Response> {
     if (!id) return json({error:'unauthorized'},401,origin);
 
     const action = input?.action ?? 'snapshot';
+    // Never trust a client-supplied user ID or admin flag. Check the existing allowlist
+    // against the HMAC-verified Telegram identity, before any scoped role switch.
+    const [config] = await db()`select value from p4t.config where key='admin_ids'`;
+    const isAdmin = String(config?.value ?? '').split(',').some((value) => Number(value.trim()) === id);
+    if (action === 'admin_stats') {
+      if (!isAdmin) return json({error:'forbidden'},403,origin);
+      return json({state:'admin_stats',stats:await collectStats()},200,origin);
+    }
     if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive','settings','delete_event','delete_goal','delete_wish','delete_gift'].includes(action)) return json({error:'invalid_action'},400,origin);
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
@@ -251,7 +260,7 @@ export async function handleMiniApp(req: Request): Promise<Response> {
     if (snapshot.state === 'invalid_record') return json({error:'invalid_record'},400,origin);
     if (snapshot.state === 'record_conflict') return json({error:'record_conflict'},409,origin);
     if ((edit || goalChange || creation || change || settings) && snapshot.state === 'no_pair') return json({error:'no_pair'},403,origin);
-    return json(snapshot,200,origin);
+    return json({...snapshot,isAdmin},200,origin);
   } catch {
     // Do not log initData, user content, or connection details.
     console.error('miniapp_snapshot_failed');
