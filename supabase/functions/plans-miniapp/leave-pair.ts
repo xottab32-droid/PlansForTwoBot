@@ -8,7 +8,10 @@ export async function leavePair(id:number,input:Record<string,unknown>){
     !Array.isArray(expected)||expected.length<1||expected.length>2||expected.some(x=>typeof x!=='string'||!/^[1-9]\d{0,18}$/.test(x))||
     new Set(expected).size!==expected.length||!expected.includes(String(id))||input.deleteAll!==(expected.length===1))return {status:400,body:{error:'invalid_confirmation'}};
   const result=await db().begin(async(tx:Q)=>{
+    const [own]=await tx`select tg_id from p4t.users where tg_id=${id} and couple_id=${cid}`;
+    if(!own)return false;
     const [pair]=await tx`select id from p4t.couples where id=${cid} for update`;
+    if(!pair)return false;
     const members=await tx`select tg_id::text as id from p4t.users where couple_id=${cid} order by tg_id for update`;
     if(!pair||!members.some((m:{id:string})=>m.id===String(id))||members.length!==expected.length||members.some((m:{id:string})=>!expected.includes(m.id)))return false;
     const updated=await tx`update p4t.users set couple_id=null,state=null,cards='{}',updated_at=now() where tg_id=${id} and couple_id=${cid} returning tg_id`;

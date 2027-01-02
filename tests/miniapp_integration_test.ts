@@ -270,6 +270,8 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     const preflight=await handleMiniApp(new Request(origin+'/api',{method:'OPTIONS',headers:{origin,'Access-Control-Request-Headers':'x-miniapp-init-data'}}));
     assertEquals(preflight.status,204);assert(preflight.headers.get('access-control-allow-headers')?.toLowerCase().includes('x-miniapp-init-data'));
     const unauthenticated=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin},body:new FormData()}));assertEquals(unauthenticated.status,401);
+    // Previous admin checks deliberately revoked the allowlist. Restore only the test admin.
+    await sql`update p4t.config set value='710005' where key='admin_ids'`;
     const beforeMedia=calls.length;
     const sample=new File([new Uint8Array([1,2,3])],'sample.pdf',{type:'application/pdf'});
     assertEquals((await media(710001,'document',sample)).status,403);
