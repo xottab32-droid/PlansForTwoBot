@@ -1,0 +1,1 @@
+Read-only comparison of public HTML following successful static upload and failed external webhook post-check. No publication or Telegram credentials.

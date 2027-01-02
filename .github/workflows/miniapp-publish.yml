@@ -2,11 +2,15 @@ name: Publish Mini App static files
 on:
   push:
     branches: [main]
-    paths: ['docs/releases/miniapp-v1.4.1-approved.txt']
+    paths: ['docs/releases/miniapp-v1.4.1-verify.txt']
   workflow_dispatch:
     inputs:
       publish:
         description: 'Publish only Mini App files (no webhook, handlers or DB changes)'
+        type: boolean
+        default: false
+      accept_webhook_risk:
+        description: 'Static push has disconnected the external webhook; owner ready to restore it'
         type: boolean
         default: false
 permissions:
@@ -16,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && (inputs.publish || (github.event_name == 'push' && github.event.head_commit.message == 'Publish approved Mini App v1.4.1'))
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && inputs.accept_webhook_risk
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: miniapp-production
@@ -54,15 +58,6 @@ jobs:
           mkdir -p tgcloud
           cli="$RUNNER_TEMP/tgcloud-cli/node_modules/.bin/tgcloud"
           "$cli" fetch
-          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            test "$(git hash-object miniapp/index.html)" = "46d4a1ecee2cbea93918efd0a5b100e467be1ddc"
-            curl -fsS --compressed --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/previous-index.html"
-            old_hash=$(git hash-object "$RUNNER_TEMP/previous-index.html")
-            if [[ "$old_hash" != "2ade662eac78b634a11ba171f1d8f8ba1cec8efe" && "$old_hash" != "46d4a1ecee2cbea93918efd0a5b100e467be1ddc" ]]; then
-              echo "::error::Existing site differs from the verified previous or intended release."
-              exit 1
-            fi
-          fi
           check_webhook() {
             local stage="$1" report="$RUNNER_TEMP/webhook-$1.txt"
             if ! "$cli" webhook > "$report" 2>&1; then
@@ -89,3 +84,18 @@ jobs:
           set -euo pipefail
           curl -fsS --compressed --retry 3 --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/miniapp-index.html"
           cmp miniapp/index.html "$RUNNER_TEMP/miniapp-index.html"
+
+  verify-public:
+    if: github.event_name == 'push' && github.event.head_commit.message == 'Verify published Mini App v1.4.1 without deploying'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare public HTML without modifying Telegram
+        run: |
+          set -euo pipefail
+          curl -fsS --compressed --retry 2 --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/public-index.html"
+          cmp miniapp/index.html "$RUNNER_TEMP/public-index.html"
+          echo 'Public index matches v1.4.1 exactly.'
