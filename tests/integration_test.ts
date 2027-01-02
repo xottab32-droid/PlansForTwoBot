@@ -517,7 +517,8 @@ Deno.test({ name: 'admin: stats + broadcasts', sanitizeOps: false, sanitizeResou
   // C снова пишет боту — блокировка снимается
   await text('C', '/help');
   assertEquals((await sql`select blocked_at from p4t.users where tg_id = 333`)[0].blocked_at, null);
-  assert(st.includes('🎁 желания'), 'gift share in stats');
+  assert(!st.includes('🎁 желания') && !st.includes('<b>Функции</b>') && !st.includes('операций по целям'), 'feature statistics removed from text report');
+  assert(st.includes('Воронка') && st.includes('Прочее'), 'remaining statistics retained');
   if (Deno.env.get('DUMP')) Deno.writeTextFileSync(Deno.env.get('DUMP') + '.admin', calls.slice(0).filter((c) => c.p.chat_id === 900000001).map((c) => `${c.method}\n${c.p.text ?? ''}\n${JSON.stringify(c.p.reply_markup?.inline_keyboard?.map((r: any) => r.map((b: any) => b.text)) ?? '')}`).join('\n=====\n'));
 } });
 
