@@ -93,7 +93,7 @@ function calendar(){
   const today=btn('Сегодня',()=>{month=data.pair.today.slice(0,7);selectedDay=data.pair.today;render()});
   return [card(header,grid,today),el('h2','',date(selectedDay)),...((byDay.get(selectedDay)||[]).length?byDay.get(selectedDay).map(eventCard):[empty('На этот день событий нет')])];
 }
-function createRecord(action,existing=null){
+function createRecord(action,existing=null,goal=null){
   if(loading||!data||data.state!=='ready')return;
   const dialog=el('dialog'),form=el('form'),status=el('p','form-error'),fields={},wrappers={};
   const titles={create_event:'Новое событие',create_goal:'Новая цель',create_wish:'Новое место',create_gift:'Новое желание',edit_wish:'Изменить место',edit_gift:'Изменить желание'};
@@ -111,7 +111,8 @@ function createRecord(action,existing=null){
   }
   if(action==='create_event'){
     const kind=field('kind','Тип','date','select',0,true,[['date','Свидание'],['birthday','День рождения'],['anniversary','Годовщина'],['relationship','Начало отношений'],['important','Важная дата'],['trip','Поездка']]);
-    field('title','Название','','text',100,true);field('date','Дата',selectedDay||data.pair.today,'date',0,true);
+    field('title','Название',goal?.title||'','text',100,true);field('date','Дата',goal?data.pair.today:selectedDay||data.pair.today,'date',0,true);
+    if(goal){for(const option of [...kind.options])if(!['date','important','trip'].includes(option.value))option.remove();kind.value=goal.emoji==='✈️'?'trip':goal.emoji==='💍'?'important':'date';form.insertBefore(el('small','','Событие будет связано с целью «'+goal.title+'». Накопления не изменятся.'),form.children[1]);}
     const who=[['other','Другого человека'],['me','Мой']];if(data.members.some(m=>m.id!==data.me.id))who.push(['partner','Партнёра']);
     field('who','Чей день рождения','other','select',0,true,who);field('time','Время','','time');field('place','Место','','text',150);field('note','Комментарий','','textarea',500);
     function syncKind(){for(const [k,show] of [['who',kind.value==='birthday'],['time',['date','important','trip'].includes(kind.value)],['place',['date','trip'].includes(kind.value)]]){wrappers[k].hidden=!show;wrappers[k].style.display=show?'grid':'none'}}
@@ -136,6 +137,7 @@ function createRecord(action,existing=null){
     if(!pending){
       const record=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.value]));
       for(const k of ['target','price'])if(k in record){record[k]=record[k].trim().replace(',','.');if(record[k]&&!/^(?:0|[1-9]\d{0,10})(?:\.\d{1,2})?$/.test(record[k])||record[k]&&Number(record[k])<=0){status.textContent='Проверь сумму: до двух знаков после запятой.';return}}
+      if(goal)record.goalId=goal.id;
       pending={action,requestId:crypto.randomUUID(),expectedCouple:data.pair.id,record:existing?{...record,id:existing.id,version:existing.version}:record};
     }
     busy=true;loading=true;refresh.disabled=true;cancel.disabled=true;save.disabled=true;for(const f of Object.values(fields))f.disabled=true;status.textContent='Сохраняем…';
@@ -258,7 +260,7 @@ const expandedMonthly=new Set();
 function visibleSavingsMonths(rows){return Array.isArray(rows)?rows.filter(r=>Number(r.balance)!==0||Number(r.net)!==0):[]}
 function appendSavingsRows(container,rows,showNet){const max=Math.max(1,...rows.map(r=>Math.abs(Number(r.balance)||0)));if(!rows.length){container.append(el('small','','Пока нет накоплений за этот период.'));return}for(const r of rows){const row=el('div','row'),bar=el('div','bar'),fill=el('div'),values=el('div','month-values');fill.style.width=Math.min(100,Math.abs(Number(r.balance)||0)/max*100)+'%';bar.append(fill);values.append(el('strong','',money(r.balance)));if(showNet)values.append(el('div','monthly-net',(Number(r.net)>0?'+':'')+money(r.net)));row.append(el('span','month-label',r.month.slice(5)+'.'+r.month.slice(0,4)),bar,values);container.append(row)}}
 function goalMonthly(g){if(!Array.isArray(g.savingsMonthly)||!g.savingsMonthly.length)return null;const details=el('details','goal-monthly');details.open=expandedMonthly.has(g.id);details.append(el('summary','','Накопления по месяцам'));const content=el('div','month-list savings-chart'),rows=visibleSavingsMonths(g.savingsMonthly);content.append(el('small','','Остаток на конец месяца · текущий месяц на сегодня. Ниже суммы — изменение за месяц.'));appendSavingsRows(content,rows,true);details.append(content);details.addEventListener('toggle',()=>{if(details.open)expandedMonthly.add(g.id);else expandedMonthly.delete(g.id)});return details}
-function goalCard(g){const target=Number(g.target),saved=Number(g.saved),pct=target>0?Math.max(0,Math.min(100,saved/target*100)):0;const bar=el('div','bar'),fill=el('div');fill.style.width=pct+'%';bar.append(fill);const result=card(el('h2','',(g.emoji||'🎯')+' '+g.title),el('p','',money(saved)+' / '+money(target)),bar,el('small','',Math.round(pct)+'%'+(g.deadline?' · до '+date(g.deadline):'')+(g.archived?' · архив':'')));if(g.version){if(!g.archived){const actions=el('div','tabs');actions.append(btn('+ Пополнить',()=>changeGoal(g,'contribution',1),'action'),btn('− Снять',()=>changeGoal(g,'contribution',-1)));result.append(actions)}const actions=el('div','tabs');actions.append(btn('Изменить',()=>changeGoal(g,'edit_goal')),btn('История',()=>goalHistory(g)));result.append(actions,btn(g.archived?'Вернуть из архива':'В архив',()=>recordAction('goal_archive',g,{archived:!g.archived})));if(g.archived)result.append(deleteButton('delete_goal',g,'Удалить цель навсегда? История всех её пополнений и снятий будет удалена. Связанные события останутся без привязки к цели.'))}const monthly=goalMonthly(g);if(monthly)result.append(monthly);return result}
+function goalCard(g){const target=Number(g.target),saved=Number(g.saved),pct=target>0?Math.max(0,Math.min(100,saved/target*100)):0;const bar=el('div','bar'),fill=el('div');fill.style.width=pct+'%';bar.append(fill);const result=card(el('h2','',(g.emoji||'🎯')+' '+g.title),el('p','',money(saved)+' / '+money(target)),bar,el('small','',Math.round(pct)+'%'+(g.deadline?' · до '+date(g.deadline):'')+(g.archived?' · архив':'')));if(g.version){if(!g.archived){const actions=el('div','tabs');actions.append(btn('+ Пополнить',()=>changeGoal(g,'contribution',1),'action'),btn('− Снять',()=>changeGoal(g,'contribution',-1)));result.append(actions);if(saved>=target&&target>0)result.append(btn('📅 Запланировать',()=>createRecord('create_event',null,g),'action'));const linked=(data.events||[]).filter(e=>e.goal_id===g.id);for(const e of linked)result.append(el('small','','📅 '+e.title+' · '+date(e.event_date)))}const actions=el('div','tabs');actions.append(btn('Изменить',()=>changeGoal(g,'edit_goal')),btn('История',()=>goalHistory(g)));result.append(actions,btn(g.archived?'Вернуть из архива':'В архив',()=>recordAction('goal_archive',g,{archived:!g.archived})));if(g.archived)result.append(deleteButton('delete_goal',g,'Удалить цель навсегда? История всех её пополнений и снятий будет удалена. Связанные события останутся без привязки к цели.'))}const monthly=goalMonthly(g);if(monthly)result.append(monthly);return result}
 function tile(label,value,to){const b=btn('',()=>go(to),'card tile');b.append(el('strong','',label),el('p','',value));return b}
 function deleteButton(action,record,message){
   return btn('Удалить',()=>recordAction(action,record,{confirm:true},message+'\n«'+record.title+'»'),'iconbtn danger');
@@ -281,12 +283,22 @@ function wishCard(w){
   if(w.version){const actions=el('div','tabs');actions.append(btn('Изменить',()=>createRecord('edit_wish',w)),btn(w.done_at?'Вернуть в планы':'Посетили ✓',()=>recordAction('wish_status',w,{done:!w.done_at})));n.append(actions,deleteButton('delete_wish',w,'Удалить место из общего списка? Связанные события сохранятся.'))}
   return n;
 }
+function giftReminder(g){
+  if(loading||!g.my_plan||!g.plan_version||g.received_at)return;
+  const dialog=el('dialog'),form=el('form'),label=el('label'),input=el('input');
+  form.append(el('h2','','Личное напоминание'),el('small','','Только ты увидишь напоминание. Оно придёт в боте в день выбранной даты.'));
+  input.type='date';input.min=data.pair.today;input.max='2200-12-31';input.value=g.my_remind_on||data.pair.today;input.required=true;
+  label.append(el('span','','Дата напоминания'),input);form.append(label);
+  const actions=el('div','form-actions'),cancel=btn('Отмена',()=>dialog.close()),save=el('button','action','Сохранить');save.type='submit';actions.append(cancel,save);form.append(actions);dialog.append(form);document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  form.addEventListener('submit',e=>{e.preventDefault();if(!input.checkValidity()||loading)return;const value=input.value;dialog.close();recordAction('gift_reminder',g,{date:value,planVersion:g.plan_version})});
+  dialog.showModal();
+}
 function giftCard(g){
   const own=g.owner_id===data.me.id;
   const n=card(el('h2','',g.title),el('p','',g.price?money(g.price):'Цена не указана'),el('small','',g.received_at?'Получено':({1:'🔥 Очень хочу',2:'🙂 Хочу',3:'Было бы неплохо'}[g.priority]||'')),el('p','',g.note||''));
   const links=giftLink(g);
   if(!g.version){n.append(...links);return n}
-  if(own){const actions=el('div','compact-actions');actions.append(...links);if(!g.received_at)actions.append(btn('Изменить',()=>createRecord('edit_gift',g)));if(actions.childElementCount)n.append(actions);n.append(deleteButton('delete_gift',g,'Удалить своё желание из списка?'));return n}
+  if(own){const actions=el('div','compact-actions');actions.append(...links);if(!g.received_at)actions.append(btn('Изменить',()=>createRecord('edit_gift',g)));if(actions.childElementCount)n.append(actions);n.append(btn(g.received_at?'Вернуть в желания':'Отметить полученным',()=>recordAction('gift_received',g,{received:!g.received_at,confirm:true},g.received_at?'Вернуть подарок в список желаний?':'Отметить желание полученным?')));n.append(deleteButton('delete_gift',g,'Удалить своё желание из списка?'));return n}
   n.append(...links);
   if(g.received_at)return n;
   const state=g.my_plan;
@@ -296,7 +308,7 @@ function giftCard(g){
   if(state!=='picked')controls.append(btn('Выбрал',()=>set('picked')));
   if(state!=='bought')controls.append(btn('Купил',()=>set('bought')));
   controls.append(btn('Подарил',()=>set('given'),'action'));n.append(controls);
-  if(state)n.append(btn('Снять тайную отметку',()=>set('clear')));
+  if(state){if(g.my_remind_on)n.append(el('small','','⏰ Личное напоминание: '+date(g.my_remind_on)));n.append(btn(g.my_remind_on?'Изменить напоминание':'Напомнить о подарке',()=>giftReminder(g)));if(g.my_remind_on)n.append(btn('Отменить напоминание',()=>recordAction('gift_reminder',g,{date:null,planVersion:g.plan_version})));n.append(btn('Снять тайную отметку',()=>set('clear')))}
   return n;
 }
 function settingsForm(scope){

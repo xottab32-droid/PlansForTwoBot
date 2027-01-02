@@ -220,5 +220,43 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     await call(710003,'delete_event',{record:{id:finalEvent.id,version:finalEvent.delete_version,confirm:true}},409);
     snap=await call(710001,'delete_event',{record:{id:finalEvent.id,version:finalEvent.delete_version,confirm:true}});
     assertEquals(snap.events.length,0);
+    // Goal scheduling: exact balance, pair scope, receipt retry and linked event.
+    snap=await call(710001,'create_goal',create('create_goal',{title:'Plan trip',target:'100',emoji:'✈️'}));
+    let plannedGoal=snap.goals.find((x:any)=>x.title==='Plan trip');
+    const eventRequest=create('create_event',{kind:'trip',title:'Trip planned',date:snap.pair.today,goalId:plannedGoal.id});
+    await call(710001,'create_event',eventRequest,409);
+    await call(710003,'create_event',eventRequest,409);
+    snap=await call(710001,'contribution',{goal:{id:plannedGoal.id,version:plannedGoal.version,amount:'100'}});
+    snap=await call(710001,'create_event',eventRequest);
+    assertEquals(snap.events.filter((x:any)=>x.goal_id===plannedGoal.id).length,1);
+    snap=await call(710001,'create_event',eventRequest);
+    assertEquals(snap.events.filter((x:any)=>x.goal_id===plannedGoal.id).length,1);
+    // Owner's received flag and private reminder: never expose the plan to the owner.
+    snap=await call(710001,'create_gift',create('create_gift',{title:'Private test',priority:'2',category:'other',occasion:'any'}));
+    let privateGift=snap.gifts.find((x:any)=>x.title==='Private test');
+    snap=await call(710002,'gift_status',{record:{id:privateGift.id,version:privateGift.version,status:'picked',planVersion:null}});
+    privateGift=snap.gifts.find((x:any)=>x.title==='Private test');
+    const reminder={id:privateGift.id,version:privateGift.version,planVersion:privateGift.plan_version,date:snap.pair.today};
+    await call(710001,'gift_reminder',{record:reminder},409);
+    await call(710003,'gift_reminder',{record:reminder},409);
+    snap=await call(710002,'gift_reminder',{record:reminder});
+    privateGift=snap.gifts.find((x:any)=>x.title==='Private test');assertEquals(privateGift.my_remind_on,snap.pair.today);
+    await call(710002,'gift_reminder',{record:reminder},409);
+    let ownerGift=(await call(710001)).gifts.find((x:any)=>x.id===privateGift.id);
+    assertEquals(ownerGift.my_remind_on,null);assertEquals(ownerGift.my_plan,null);
+    snap=await call(710002,'gift_reminder',{record:{...reminder,planVersion:privateGift.plan_version,date:null}});
+    privateGift=snap.gifts.find((x:any)=>x.title==='Private test');assertEquals(privateGift.my_remind_on,null);
+    snap=await call(710002,'gift_reminder',{record:{...reminder,planVersion:privateGift.plan_version}});
+    await call(710002,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:true,confirm:true}},409);
+    await call(710003,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:true,confirm:true}},409);
+    snap=await call(710001,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:true,confirm:true}});
+    ownerGift=snap.gifts.find((x:any)=>x.id===ownerGift.id);assert(ownerGift.received_at);assertEquals(ownerGift.my_plan,null);assertEquals(ownerGift.my_remind_on,null);
+    assertEquals((await sql`select count(*)::int as n from p4t.gift_plans where gift_id=${ownerGift.id}`)[0].n,0);
+    const notices=await sql`select tg_id::text,reminder_key from p4t.reminder_deliveries where couple_id=${a.id} and reminder_key like 'grem:received:%'`;
+    assertEquals(notices.length,1);assertEquals(notices[0].tg_id,'710002');
+    const ownerNotices=await inCouple(a.id,tx=>tx`select id from p4t.reminder_deliveries where reminder_key like 'grem:received:%'`,710001);
+    assertEquals(ownerNotices.length,0);
+    snap=await call(710001,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:false,confirm:true}});
+    assertEquals(snap.gifts.find((x:any)=>x.id===ownerGift.id).received_at,null);
   }finally{globalThis.fetch=oldFetch;await closeDb()}
 }});

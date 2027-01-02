@@ -86,7 +86,7 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
       const result=await adminBroadcast(id,action,input,token);
       return json(result.body,result.status,origin);
     }
-    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive','settings','delete_event','delete_goal','delete_wish','delete_gift'].includes(action)) return json({error:'invalid_action'},400,origin);
+    if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','gift_received','gift_reminder','goal_archive','settings','delete_event','delete_goal','delete_wish','delete_gift'].includes(action)) return json({error:'invalid_action'},400,origin);
     tracking.usage=true;
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
@@ -97,7 +97,7 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
     const creating = ['create_event','create_goal','create_wish','create_gift'].includes(action);
     const creation = creating ? parseCreate(action,input.record,input.requestId) : null;
     if (creating && !creation) return json({error:'invalid_record'},400,origin);
-    const changing = ['edit_wish','wish_status','edit_gift','gift_status','goal_archive','delete_event','delete_goal','delete_wish','delete_gift'].includes(action);
+    const changing = ['edit_wish','wish_status','edit_gift','gift_status','gift_received','gift_reminder','goal_archive','delete_event','delete_goal','delete_wish','delete_gift'].includes(action);
     const change = changing ? parseRecordChange(action,input.record) : null;
     if (changing && !change) return json({error:'invalid_record'},400,origin);
     const settings = action === 'settings' ? parseSettings(input.settings) : null;
@@ -133,7 +133,7 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
       // policy. Lock only the verified partner's row before switching role.
       // No gift data is returned by this privileged lookup; all subsequent
       // reads and writes run as p4t_app (gift_given is the existing guarded RPC).
-      if (change?.action === 'gift_status') {
+      if (change?.action === 'gift_status'||change?.action === 'gift_reminder') {
         const locked = await tx`select id from p4t.gifts where id=${change.id} and couple_id=${me.couple_id} and owner_id<>${id} for update`;
         if (!locked.length) return {state:'record_conflict'};
       }
@@ -149,6 +149,13 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
           if (creation.action === 'create_event' &&
               ((!creation.yearly && creation.date < pair.today) || (creation.who !== 'other' && !person))) return {state:'invalid_record'};
           if (creation.action === 'create_goal' && creation.deadline && creation.deadline <= pair.today) return {state:'invalid_record'};
+          if(creation.action==='create_event'&&creation.goalId){
+            // Lock with the same ordering as contributions; a foreign/archived or no-longer-reached goal cannot be linked.
+            const [goal]=await tx`select id,archived,target from p4t.goals where id=${creation.goalId} for update`;
+            if(!goal||goal.archived)return {state:'record_conflict'};
+            const [balance]=await tx`select coalesce(sum(amount),0)>=${goal.target}::numeric as reached from p4t.contributions where goal_id=${goal.id}`;
+            if(!balance.reached)return {state:'record_conflict'};
+          }
           const claimed = await tx`insert into p4t.miniapp_requests(couple_id,user_id,request_id,fingerprint)
             values (${me.couple_id},${id},${creation.request},${digest})
             on conflict (couple_id,user_id,request_id) do nothing returning request_id`;
@@ -158,8 +165,8 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
             if (!existing || existing.fingerprint !== digest) return {state:'request_conflict'};
           } else if (creation.action === 'create_event') {
             created=true;
-            await tx`insert into p4t.events(couple_id,kind,title,event_date,event_time,place,note,yearly,created_by,person_id)
-              values (${me.couple_id},${creation.kind},${creation.title},${creation.date},${creation.time},${creation.place},${creation.note},${creation.yearly},${id},${person})`;
+            await tx`insert into p4t.events(couple_id,kind,title,event_date,event_time,place,note,yearly,created_by,person_id,goal_id)
+              values (${me.couple_id},${creation.kind},${creation.title},${creation.date},${creation.time},${creation.place},${creation.note},${creation.yearly},${id},${person},${creation.goalId??null})`;
           } else if (creation.action === 'create_goal') {
             created=true;
             await tx`insert into p4t.goals(couple_id,title,emoji,target,deadline,created_by)
@@ -231,6 +238,30 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
         const rows=await tx`update p4t.gifts set title=${change.title},price=${change.price}::numeric,priority=${change.priority},url=${change.url},note=${change.note},category=${change.category},occasion=${change.occasion},updated_at=clock_timestamp()
           where id=${change.id} and owner_id=${id} and received_at is null and xmin::text=${change.version} returning id`;
         if(!rows.length)return {state:'record_conflict'};
+      } else if(change?.action==='gift_received'){
+        // Update the owner's own row under RLS before any privileged cleanup.
+        const rows=await tx`update p4t.gifts set received_at=case when ${change.received} then now() else null end,given_by=null,updated_at=clock_timestamp()
+          where id=${change.id} and owner_id=${id} and xmin::text=${change.version} and (received_at is null)=${change.received} returning id,title`;
+        if(!rows.length)return {state:'record_conflict'};
+        if(change.received){
+          // The owner cannot read the giver's plan under RLS. Server-only,
+          // narrowly scoped cleanup and notification are atomic with the owner's update.
+          await tx`reset role`;
+          const [plan]=await tx`delete from p4t.gift_plans where gift_id=${rows[0].id} and couple_id=${me.couple_id} and giver_id<>${id} returning giver_id`;
+          if(plan&&members.some((m:any)=>m.id===String(plan.giver_id)&&m.id!==me.id)){
+            const title=String(rows[0].title).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+            const key='grem:received:'+crypto.randomUUID();
+            await tx`insert into p4t.reminder_deliveries(couple_id,reminder_key,tg_id,body) values(${me.couple_id},${key},${plan.giver_id},${'ℹ️ Партнёр отметил желание «'+title+'» полученным. Твоя тайная отметка снята.'})`;
+          }
+          await tx`set local role p4t_app`;
+        }
+      } else if(change?.action==='gift_reminder'){
+        if(change.date&&change.date<pair.today)return {state:'invalid_record'};
+        const [gift]=await tx`select id,xmin::text as version from p4t.gifts where id=${change.id} and owner_id<>${id} and received_at is null`;
+        if(!gift||gift.version!==change.version)return {state:'record_conflict'};
+        const rows=await tx`update p4t.gift_plans set remind_on=${change.date}::date,updated_at=clock_timestamp()
+          where gift_id=${change.id} and giver_id=${id} and xmin::text=${change.planVersion} returning gift_id`;
+        if(!rows.length)return {state:'record_conflict'};
       } else if (change?.action === 'gift_status') {
         const [gift]=await tx`select id,xmin::text as version from p4t.gifts where id=${change.id} and owner_id<>${id} and received_at is null`;
         if(!gift||gift.version!==change.version)return {state:'record_conflict'};
@@ -261,7 +292,7 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
           notification='queued';
         }else notification='no_partner';
       }
-      const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,updated_at::text as version,xmin::text as delete_version from p4t.events order by event_date,id`;
+      const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,goal_id::text,updated_at::text as version,xmin::text as delete_version from p4t.events order by event_date,id`;
       // One grouped scan of contribution amounts for balances, counts and the
       // monthly chart; indexed history queries still return only 20 rows per goal.
       const [goalData] = await tx`with bounds as (
@@ -310,7 +341,7 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
         coalesce((select jsonb_agg(to_jsonb(s) order by s.month) from savings_rows s),'[]'::jsonb) as "savingsMonthly"`;
       const {goals,savingsMonthly}=goalData;
       const wishes = await tx`select id::text,title,category,note,done_at::text,xmin::text as version from p4t.wishes order by done_at nulls first,created_at desc`;
-      const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,g.xmin::text as version,p.status as my_plan,p.xmin::text as plan_version from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
+      const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,g.xmin::text as version,p.status as my_plan,p.xmin::text as plan_version,p.remind_on::text as my_remind_on from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
       return {state:'ready',me:{id:me.id,name:me.name,display_name:me.display_name,quiet:me.quiet,news:me.news,widgets:me.widgets,version:me.version},pair,members,events,goals,wishes,gifts,savingsMonthly,notification};
     });
     if (snapshot.state === 'event_conflict') return json({error:'event_conflict'},409,origin);
