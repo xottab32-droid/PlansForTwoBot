@@ -1,0 +1,1 @@
+Owner approved deployment of PR #11 on 2027-01-02. Five CI jobs passed. plans-miniapp v4 and plans-for-two v14 active. Publish only verified Mini App static files; no schema or webhook changes. One-time trigger.
