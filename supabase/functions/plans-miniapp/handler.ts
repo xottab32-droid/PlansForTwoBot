@@ -2,6 +2,7 @@
 import { db } from '../plans-for-two/db.ts';
 import { collectStats } from '../plans-for-two/admin_stats.ts';
 import { adminOverview, adminBroadcast } from './admin-ops.ts';
+import { recordMiniAppTelemetry } from './telemetry.ts';
 import { verifyInitData } from './auth.ts';
 import { parseEventEdit } from './event-edit.ts';
 import { parseGoalChange } from './goal-change.ts';
@@ -36,6 +37,12 @@ async function readBody(req:Request):Promise<string|null>{
 }
 
 export async function handleMiniApp(req: Request): Promise<Response> {
+  const started=performance.now(),tracking:{id:number|null;usage:boolean}={id:null,usage:false};
+  const response=await handleRequest(req,tracking);
+  if(tracking.id!==null)await recordMiniAppTelemetry(tracking.id,response.status,performance.now()-started,tracking.usage);
+  return response;
+}
+async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}):Promise<Response>{
   const origin = req.headers.get('origin');
   // Public, verified Telegram Serverless origin. Test/staging may override it.
   const allowed = Deno.env.get('MINIAPP_ORIGIN') ?? 'https://app9173280998.tgcloud.ai';
@@ -56,6 +63,7 @@ export async function handleMiniApp(req: Request): Promise<Response> {
     if (!token) return json({error:'not_configured'},503,origin);
     const id = await verifyInitData(input?.initData,token);
     if (!id) return json({error:'unauthorized'},401,origin);
+    tracking.id=id;
 
     const action = input?.action ?? 'snapshot';
     // Never trust a client-supplied user ID or admin flag. Check the existing allowlist
@@ -75,6 +83,7 @@ export async function handleMiniApp(req: Request): Promise<Response> {
       return json(result.body,result.status,origin);
     }
     if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive','settings','delete_event','delete_goal','delete_wish','delete_gift'].includes(action)) return json({error:'invalid_action'},400,origin);
+    tracking.usage=true;
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
 
