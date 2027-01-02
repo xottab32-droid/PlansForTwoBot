@@ -1,26 +1,21 @@
-name: Publish Mini App static files
+name: Publish Mini App to GitHub Pages
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'miniapp/**'
+      - '.github/workflows/miniapp-publish.yml'
   workflow_dispatch:
-    inputs:
-      publish:
-        description: 'Publish only Mini App files (no webhook, handlers or DB changes)'
-        type: boolean
-        default: false
-      accept_webhook_risk:
-        description: 'Static push has disconnected the external webhook; owner ready to restore it'
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
-  group: miniapp-static-production
+  group: miniapp-github-pages
   cancel-in-progress: false
 jobs:
-  publish:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish && inputs.accept_webhook_risk
-    runs-on: ubuntu-latest
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: miniapp-production
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,57 +23,65 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install pinned official CLI without credentials
-        run: npm install --prefix "$RUNNER_TEMP/tgcloud-cli" --no-audit --no-fund @tgcloud/cli@0.3.0
-      - name: Verify API is deployed and rejects unsigned requests
+      - name: Test Mini App on synthetic data before publication
+        run: |
+          npm install --prefix "$RUNNER_TEMP/miniapp-browser" --no-audit --no-fund playwright@1.51.1
+          "$RUNNER_TEMP/miniapp-browser/node_modules/.bin/playwright" install --with-deps chromium
+          MINIAPP_PLAYWRIGHT_PATH="$RUNNER_TEMP/miniapp-browser/node_modules/playwright" node tests/miniapp_ui_test.mjs
+      - name: Verify new and legacy API origins and reject unsigned requests
         env:
-          ORIGIN: https://app9173280998.tgcloud.ai
           API: https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp
         run: |
           set -euo pipefail
-          headers="$RUNNER_TEMP/miniapp-headers"
-          code=$(curl -sS --max-time 20 -D "$headers" -o /dev/null -w '%{http_code}' -X OPTIONS "$API" -H "Origin: $ORIGIN" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
-          test "$code" = 204
-          tr -d '\r' < "$headers" | grep -iqF "access-control-allow-origin: $ORIGIN"
-          code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$API" -H "Origin: $ORIGIN" -H 'Content-Type: application/json' --data '{"initData":"invalid"}')
-          test "$code" = 401
-          echo "API preflight passed."
-      - name: Publish only static Mini App files
+          for origin in https://xottab32-droid.github.io https://app9173280998.tgcloud.ai; do
+            headers="$RUNNER_TEMP/cors-headers"
+            code=$(curl -sS --max-time 20 -D "$headers" -o /dev/null -w '%{http_code}' -X OPTIONS "$API" -H "Origin: $origin" -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
+            test "$code" = 204
+            tr -d '\r' < "$headers" | grep -iqFx "access-control-allow-origin: $origin"
+            code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST "$API" -H "Origin: $origin" -H 'Content-Type: application/json' --data '{"initData":"invalid"}')
+            test "$code" = 401
+          done
+          code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X OPTIONS "$API" -H 'Origin: https://foreign.example')
+          test "$code" = 403
+      - uses: actions/configure-pages@v5
+      - name: Package only the public frontend
+        run: |
+          mkdir -p "$RUNNER_TEMP/pages"
+          cp miniapp/index.html "$RUNNER_TEMP/pages/index.html"
+          touch "$RUNNER_TEMP/pages/.nojekyll"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/pages
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the deployed HTML
         env:
-          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
           set -euo pipefail
-          if [[ ! "$TGCLOUD_TOKEN" =~ ^app9173280998:[^[:space:]]+$ ]]; then
-            echo "::error::Missing token or unexpected Telegram Serverless app ID."
-            exit 1
-          fi
-          mkdir -p tgcloud
-          cli="$RUNNER_TEMP/tgcloud-cli/node_modules/.bin/tgcloud"
-          "$cli" fetch
-          check_webhook() {
-            local stage="$1" report="$RUNNER_TEMP/webhook-$1.txt"
-            if ! "$cli" webhook > "$report" 2>&1; then
-              echo "::error::Cannot verify external webhook ($stage); no webhook sync attempted."
-              rm -f "$report"
-              return 1
+          test "${PAGE_URL%/}" = 'https://xottab32-droid.github.io/PlansForTwoBot'
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS --compressed --max-time 20 "${PAGE_URL%/}/?release=$GITHUB_SHA" -o "$RUNNER_TEMP/public-index.html" && cmp -s miniapp/index.html "$RUNNER_TEMP/public-index.html"; then
+              echo 'Published index.html matches the tested source.'
+              exit 0
             fi
-            if ! grep -Fq 'https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-for-two' "$report"; then
-              echo "::error::Expected external Supabase webhook not confirmed ($stage)."
-              rm -f "$report"
-              return 1
-            fi
-            rm -f "$report"
-            echo "External webhook URL confirmed ($stage)."
-          }
-          check_webhook before
-          push_status=0
-          "$cli" push miniapp/ || push_status=$?
-          check_webhook after
-          test "$push_status" = 0
-          echo "Mini App origin: https://app9173280998.tgcloud.ai" >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify hosted entry file
-        run: |
-          set -euo pipefail
-          curl -fsS --compressed --retry 3 --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/miniapp-index.html"
-          cmp miniapp/index.html "$RUNNER_TEMP/miniapp-index.html"
-
+            sleep 5
+          done
+          exit 1
