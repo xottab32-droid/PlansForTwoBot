@@ -1,8 +1,5 @@
 name: Publish Mini App static files
 on:
-  push:
-    branches: [main]
-    paths: ['docs/releases/miniapp-v1.4.1-verify.txt']
   workflow_dispatch:
     inputs:
       publish:
@@ -85,17 +82,3 @@ jobs:
           curl -fsS --compressed --retry 3 --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/miniapp-index.html"
           cmp miniapp/index.html "$RUNNER_TEMP/miniapp-index.html"
 
-  verify-public:
-    if: github.event_name == 'push' && github.event.head_commit.message == 'Verify published Mini App v1.4.1 without deploying'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Compare public HTML without modifying Telegram
-        run: |
-          set -euo pipefail
-          curl -fsS --compressed --retry 2 --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/public-index.html"
-          cmp miniapp/index.html "$RUNNER_TEMP/public-index.html"
-          echo 'Public index matches v1.4.1 exactly.'
