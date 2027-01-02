@@ -1,0 +1,1 @@
+Owner requested continuation of PR #12 on 2027-01-02. Five CI jobs passed. Static-only release, external webhook read-only pre/post check; no sync, no DB or API changes.

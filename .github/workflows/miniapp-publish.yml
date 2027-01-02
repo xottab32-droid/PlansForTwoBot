@@ -1,5 +1,8 @@
 name: Publish Mini App static files
 on:
+  push:
+    branches: [main]
+    paths: ['docs/releases/miniapp-v1.4.1-approved.txt']
   workflow_dispatch:
     inputs:
       publish:
@@ -13,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && inputs.publish
+    if: github.ref == 'refs/heads/main' && (inputs.publish || (github.event_name == 'push' && github.event.head_commit.message == 'Publish approved Mini App v1.4.1'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: miniapp-production
@@ -51,7 +54,35 @@ jobs:
           mkdir -p tgcloud
           cli="$RUNNER_TEMP/tgcloud-cli/node_modules/.bin/tgcloud"
           "$cli" fetch
-          "$cli" push miniapp/
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            test "$(git hash-object miniapp/index.html)" = "46d4a1ecee2cbea93918efd0a5b100e467be1ddc"
+            curl -fsS --compressed --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/previous-index.html"
+            old_hash=$(git hash-object "$RUNNER_TEMP/previous-index.html")
+            if [[ "$old_hash" != "2ade662eac78b634a11ba171f1d8f8ba1cec8efe" && "$old_hash" != "46d4a1ecee2cbea93918efd0a5b100e467be1ddc" ]]; then
+              echo "::error::Existing site differs from the verified previous or intended release."
+              exit 1
+            fi
+          fi
+          check_webhook() {
+            local stage="$1" report="$RUNNER_TEMP/webhook-$1.txt"
+            if ! "$cli" webhook > "$report" 2>&1; then
+              echo "::error::Cannot verify external webhook ($stage); no webhook sync attempted."
+              rm -f "$report"
+              return 1
+            fi
+            if ! grep -Fq 'https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-for-two' "$report"; then
+              echo "::error::Expected external Supabase webhook not confirmed ($stage)."
+              rm -f "$report"
+              return 1
+            fi
+            rm -f "$report"
+            echo "External webhook URL confirmed ($stage)."
+          }
+          check_webhook before
+          push_status=0
+          "$cli" push miniapp/ || push_status=$?
+          check_webhook after
+          test "$push_status" = 0
           echo "Mini App origin: https://app9173280998.tgcloud.ai" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify hosted entry file
         run: |
