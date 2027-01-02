@@ -1,0 +1,1 @@
+Owner approved deployment of PR #9 on 2027-01-02. All five checks passed; plans-miniapp v2 active. Publish only verified Mini App static files. One-time trigger.
