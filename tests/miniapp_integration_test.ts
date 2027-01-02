@@ -254,7 +254,7 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     assertEquals((await sql`select count(*)::int as n from p4t.gift_plans where gift_id=${ownerGift.id}`)[0].n,0);
     const notices=await sql`select tg_id::text,reminder_key from p4t.reminder_deliveries where couple_id=${a.id} and reminder_key like 'grem:received:%'`;
     assertEquals(notices.length,1);assertEquals(notices[0].tg_id,'710002');
-    const ownerNotices=await inCouple(a.id,tx=>tx`select id from p4t.reminder_deliveries where reminder_key like 'grem:received:%'`,710001);
+    const ownerNotices=await inCouple(a.id,async tx=>(await tx`select id from p4t.reminder_deliveries where reminder_key like 'grem:received:%'`) as {id:number}[],710001);
     assertEquals(ownerNotices.length,0);
     snap=await call(710001,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:false,confirm:true}});
     assertEquals(snap.gifts.find((x:any)=>x.id===ownerGift.id).received_at,null);
