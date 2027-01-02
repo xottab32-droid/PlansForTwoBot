@@ -20,6 +20,7 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
   const oldFetch=globalThis.fetch;
   let failNextNotice=false;
   globalThis.fetch=(async(input,init)=>{
+    if(String(input)==='https://api.telegram.org/bot'+token+'/getWebhookInfo')return new Response(JSON.stringify({ok:true,result:{url:'https://example.test/secret',pending_update_count:0}}));
     assertEquals(String(input),'https://api.telegram.org/bot'+token+'/sendMessage');
     calls.push(JSON.parse(String(init?.body)));
     if(failNextNotice){failNextNotice=false;return new Response(JSON.stringify({ok:false,error_code:502}),{status:502})}
@@ -63,6 +64,18 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     assertEquals(adminStats.stats.users,5);
     assertEquals(adminStats.stats.couples,2);
     assertEquals(adminStats.stats.daily.length,14);
+    assertEquals(adminStats.overview.webhook.configured,true);
+    assert(!JSON.stringify(adminStats).includes('example.test'));
+    await call(710001,'admin_broadcast_preview',{segment:'all',text:'test'},403);
+    const preview=await call(710005,'admin_broadcast_preview',{segment:'all',text:'test broadcast'});
+    assertEquals(preview.count,4);
+    await call(710005,'admin_broadcast_send',{payload:preview.payload,signature:'0'.repeat(64)},403);
+    const sent=await call(710005,'admin_broadcast_send',{payload:preview.payload,signature:preview.signature});
+    const repeated=await call(710005,'admin_broadcast_send',{payload:preview.payload,signature:preview.signature});
+    assertEquals(sent.id,repeated.id);
+    assertEquals((await sql`select count(*)::int as n from p4t.broadcast_recipients where broadcast_id=${sent.id}`)[0].n,4);
+    await call(710005,'admin_broadcast_cancel',{id:sent.id,confirm:true});
+    assertEquals((await sql`select status from p4t.broadcasts where id=${sent.id}`)[0].status,'canceled');
     assert(!JSON.stringify(adminStats).includes('710005'));
     await sql`update p4t.config set value='' where key='admin_ids'`;
     await call(710005,'admin_stats',{},403);
@@ -106,6 +119,8 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     assert((await sql`select achieved_at from p4t.goals where id=${g.id}`)[0].achieved_at);
     snap=await call(710002,'contribution',{goal:{id:g.id,version:g.version,amount:'-0.01'}});
     g=snap.goals[0];assertEquals(Number(g.saved),100.24);assertEquals(g.history.length,2);
+    assertEquals(snap.savingsMonthly.length,12);assertEquals(Number(snap.savingsMonthly.at(-1).balance),100.24);
+    assertEquals(Number(snap.savingsMonthly.at(-1).net),100.24);
     assertEquals((await sql`select achieved_at from p4t.goals where id=${g.id}`)[0].achieved_at,null);
     await call(710001,'delete_goal',{record:{id:g.id,version:g.version,confirm:true}},409);
     snap=await call(710001,'goal_archive',{record:{id:g.id,version:g.version,archived:true}});

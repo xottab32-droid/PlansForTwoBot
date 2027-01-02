@@ -15,7 +15,7 @@ const fixture={state:'ready',me:{id:'1',name:'A'},pair:{id:'test',today:'2027-01
  {id:'2',title:'Отпуск',target:'100000',saved:'110000',version:'2',archived:false},
  {id:'3',title:'Третья цель',target:'50',saved:'0',version:'3',archived:false},
  {id:'4',title:'Архивная цель',target:'100',saved:'5.00',version:'4',archived:true}
-],wishes:[],gifts:[{id:'1',owner_id:'1',title:'Книга',price:'100',url:'https://example.com/book',version:'1',priority:2}]};
+],savingsMonthly:[{month:'2026-12',balance:'100000',net:'100000'},{month:'2027-01',balance:'230000.10',net:'130000.10'}],wishes:[],gifts:[{id:'1',owner_id:'1',title:'Книга',price:'100',url:'https://example.com/book',version:'1',priority:2}]};
 const browser=await chromium.launch({headless:true});
 try{
  for(const width of [320,390,680]){
@@ -58,6 +58,7 @@ try{
   assert.match(await page.locator('#content').innerText(),/Третья цель/);
   assert.ok(await page.getByRole('button',{name:'+ Пополнить',exact:true}).count()>0);
   assert.match(await page.locator('.total-saved').innerText(),/230[\s\u00a0]000,1/);
+  assert.equal(await page.getByText('Накопления по месяцам',{exact:true}).count(),1);
   await page.getByRole('button',{name:'Подарки',exact:false}).last().click();
   const gift=page.locator('.card').filter({hasText:'Книга'});
   assert.equal(await gift.locator('.compact-actions button').count(),2);
