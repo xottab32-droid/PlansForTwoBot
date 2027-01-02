@@ -1,3 +1,4 @@
+import { ADMIN_HTML } from '../supabase/functions/plans-for-two/widgets.ts';
 import { assert } from 'jsr:@std/assert@1.0.19';
 import { GIFT_HTML, HOME_HTML } from '../supabase/functions/plans-for-two/widgets.ts';
 
@@ -74,4 +75,10 @@ Deno.test('gift widget UI: partner tabs, budget selection, random button and sec
   back.onclick();
   const ownText = JSON.stringify(root, (key, value) => key === 'onclick' ? undefined : value);
   assert(!ownText.includes('🤫 выбрал') && !ownText.includes('🛍 купил'), 'giver states must never render on own tab');
+});
+
+Deno.test('admin widget omits feature and record totals, retains funnel and settings',()=>{
+  const html=ADMIN_HTML;
+  if(html.includes('Функции · доля пар')||html.includes('операций по целям')||html.includes('напоминаний за 7 дн.'))throw Error('feature statistics still visible');
+  if(!html.includes('Воронка')||!html.includes('Настройки и отток'))throw Error('remaining sections missing');
 });

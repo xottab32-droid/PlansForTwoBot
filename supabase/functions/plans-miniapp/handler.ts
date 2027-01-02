@@ -272,16 +272,27 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
         from goal_scope g join p4t.contributions c on c.goal_id=g.id and c.couple_id=g.couple_id cross join bounds b group by 1,2
       ), totals as (
         select goal_id,sum(amount) as saved,sum(n)::int as operation_count from by_month group by goal_id
+      ), months as (
+        select generate_series(first_month,current_month,interval '1 month')::date as month from bounds
+      ), goal_opening as (
+        select bm.goal_id,sum(bm.amount) as balance from by_month bm cross join bounds b where bm.month<b.first_month group by bm.goal_id
+      ), goal_month_rows as (
+        select g.id as goal_id,to_char(m.month,'YYYY-MM') as month,
+          (coalesce(o.balance,0)+sum(coalesce(bm.amount,0)) over(partition by g.id order by m.month))::text as balance,
+          coalesce(bm.amount,0)::text as net
+        from goal_scope g cross join months m left join goal_opening o on o.goal_id=g.id
+        left join by_month bm on bm.goal_id=g.id and bm.month=m.month
+      ), goal_month_json as (
+        select goal_id,jsonb_agg(to_jsonb(r)-'goal_id' order by r.month) as rows from goal_month_rows r group by goal_id
       ), goal_rows as (
         select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.version,
           g.created_at as sort_created_at,coalesce(t.saved,0)::text as saved,coalesce(t.operation_count,0) as operation_count,
+          coalesce(mj.rows,'[]'::jsonb) as "savingsMonthly",
           coalesce((select jsonb_agg(to_jsonb(h) order by h.sort_id desc) from (
             select c.id as sort_id,c.user_id::text,c.amount::text,c.comment,to_char(c.created_at at time zone ${pair.tz},'DD.MM.YYYY HH24:MI') as local_time
             from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id order by c.created_at desc,c.id desc limit 20
           ) h),'[]'::jsonb) as history
-        from goal_scope g left join totals t on t.goal_id=g.id
-      ), months as (
-        select generate_series(first_month,current_month,interval '1 month')::date as month from bounds
+        from goal_scope g left join totals t on t.goal_id=g.id left join goal_month_json mj on mj.goal_id=g.id
       ), sums as (
         select bm.month,sum(bm.amount) as amount from by_month bm join goal_scope g on g.id=bm.goal_id where not g.archived group by bm.month
       ), opening as (

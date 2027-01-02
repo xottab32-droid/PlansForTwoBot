@@ -138,18 +138,26 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     g=snap.goals[0];assertEquals(Number(g.saved),100.24);assertEquals(g.history.length,2);
     assertEquals(snap.savingsMonthly.length,12);assertEquals(Number(snap.savingsMonthly.at(-1).balance),100.24);
     assertEquals(Number(snap.savingsMonthly.at(-1).net),100.24);
+    assertEquals(g.savingsMonthly.length,12);
+    assertEquals(Number(g.savingsMonthly.at(-1).balance),100.24);
+    assertEquals(Number(g.savingsMonthly.at(-1).net),100.24);
     // Contributions predating the visible chart carry into its opening balance.
     await sql`update p4t.contributions set created_at=now()-interval '13 months' where goal_id=${g.id} and amount>0`;
     snap=await call(710001);g=snap.goals[0];
     assertEquals(Number(snap.savingsMonthly[0].balance),100.25);
     assertEquals(Number(snap.savingsMonthly.at(-1).balance),100.24);
     assertEquals(Number(snap.savingsMonthly.at(-1).net),-0.01);
+    assertEquals(Number(g.savingsMonthly[0].balance),100.25);
+    assertEquals(Number(g.savingsMonthly.at(-1).balance),100.24);
+    assertEquals(Number(g.savingsMonthly.at(-1).net),-0.01);
+    assertEquals((await call(710003)).goals.length,0);
     assertEquals(Number((await call(710003)).savingsMonthly.at(-1).balance),0);
     assertEquals((await sql`select achieved_at from p4t.goals where id=${g.id}`)[0].achieved_at,null);
     await call(710001,'delete_goal',{record:{id:g.id,version:g.version,confirm:true}},409);
     snap=await call(710001,'goal_archive',{record:{id:g.id,version:g.version,archived:true}});
     g=snap.goals[0];assertEquals(g.archived,true);assertEquals(g.history.length,2);
     assertEquals(Number(snap.savingsMonthly.at(-1).balance),0);
+    assertEquals(Number(g.savingsMonthly.at(-1).balance),100.24);
     await call(710003,'delete_goal',{record:{id:g.id,version:g.version,confirm:true}},409);
     snap=await call(710001,'delete_goal',{record:{id:g.id,version:g.version,confirm:true}});
     assertEquals(snap.goals.length,0);

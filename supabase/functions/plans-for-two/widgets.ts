@@ -110,7 +110,7 @@ function stack(p,a){const s=el('div','st',null,p),T=a.reduce((x,y)=>x+y[1],0),g=
 function hbar(p,l,v,t){const h=el('div','hb',null,p),r=el('div','l',null,h);el('span',null,l,r);el('b',null,F(v)+(t!=null?' · '+P(v,t)+'%':''),r);const b=el('div','bar',null,h);el('i',null,null,b).style.width=(t!=null?P(v,t):100)+'%'}
 function day(i){const d=new Date(S.de+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-(13-i));return String(d.getUTCDate()).padStart(2,'0')+'.'+String(d.getUTCMonth()+1).padStart(2,'0')}
 function draw(s){if(!s)return;if(s.err&&!S){A.textContent='';el('div','e',s.err,A);return}if(s.u!=null)S=s;if(!S)return;A.textContent='';const s0=S;
-const tb=el('div','sg',null,A);['Обзор','Пары','Функции','Всего'].forEach((x,i)=>{el('button',i===TB?'on':null,x,tb).onclick=()=>{hap();TB=i;draw({})}});
+const tb=el('div','sg',null,A);['Обзор','Пары','Воронка','Настройки'].forEach((x,i)=>{el('button',i===TB?'on':null,x,tb).onclick=()=>{hap();TB=i;draw({})}});
 if(TB===0){const g=el('div','g3',null,A);tile(g,F(s0.u),'пользователей');tile(g,F(s0.c),'пар');tile(g,F(s0.cs[0]),'полных пар');
 el('div','k','Были в боте',A);const g2=el('div','g3',null,A);tile(g2,F(s0.a[0]),'сегодня');tile(g2,F(s0.a[1]),'за 7 дней');tile(g2,F(s0.a[2]),'за 30 дней');
 el('div','m','Новых: сегодня '+s0.n[0]+' · 7 дн. '+s0.n[1]+' · 30 дн. '+s0.n[2]+(s0.a[2]?' · DAU/MAU '+P(s0.a[0],s0.a[2])+'%':''),A);
@@ -123,10 +123,8 @@ el('div','k','Частота за 30 дней',A);stack(A,[['почти кажд
 el('div','m','В среднем '+s0.ad+' дн. с ботом, ~'+s0.ah+' действий в такой день',A);
 el('div','k','Удержание',A);const g3=el('div','g3',null,A);tile(g3,P(s0.fg[0],s0.fg[1])+'%','запустили и забыли ('+s0.fg[0]+' из '+s0.fg[1]+')');
 tile(g3,s0.rt[1]?P(s0.rt[0],s0.rt[1])+'%':'—','вернулись через неделю');tile(g3,F(s0.h[1]),'действий за 7 дней')}
-if(TB===2){el('div','k','Воронка',A);const fn=s0.fn;[['Запустили',fn[0]],['В паре',fn[1]],['Полная пара',fn[2]],['Есть записи',fn[3]]].forEach(x=>hbar(A,x[0],x[1],fn[0]));
-el('div','k','Функции · доля пар из '+s0.fe[4],A);[['📅 События',0],['🎯 Цели',1],['💰 Пополнения',2],['📍 Хочу сходить',3],['🎁 Желания',5]].forEach(x=>hbar(A,x[0],s0.fe[x[1]],s0.fe[4]))}
-if(TB===3){const t=s0.tt,g4=el('div','g3',null,A);tile(g4,F(t[0]),'событий');tile(g4,F(t[1]),'целей, достигнуто '+t[2]);tile(g4,F(t[3]),'операций по целям');
-tile(g4,F(t[4]),'мест, посетили '+t[5]);tile(g4,F(t[6]),'связей с событиями');tile(g4,F(t[7]),'напоминаний за 7 дн.');tile(g4,F(t[8]||0),'желаний, подарено '+(t[9]||0));
+if(TB===2){el('div','k','Воронка',A);const fn=s0.fn;[['Запустили',fn[0]],['В паре',fn[1]],['Полная пара',fn[2]],['Есть записи',fn[3]]].forEach(x=>hbar(A,x[0],x[1],fn[0]));}
+if(TB===3){
 el('div','k','Настройки и отток',A);const g5=el('div','g3',null,A);tile(g5,F(s0.o[0]),'заблокировали');tile(g5,F(s0.o[1]),'без новостей');tile(g5,F(s0.o[2]+s0.o[3]),'без карточек / звука')}
 el('div','m','Обновлено '+s0.at+' UTC · только обезличенные цифры',A).style.marginTop='10px';if(W)W.ready()}
 draw(W?J(W.chatData):null);bg('as',draw);if(W)W.onEvent('activated',()=>bg('as',draw));`,
