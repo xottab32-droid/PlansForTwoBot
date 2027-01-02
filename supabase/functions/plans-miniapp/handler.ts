@@ -258,18 +258,42 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
         }else notification='no_partner';
       }
       const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,updated_at::text as version,xmin::text as delete_version from p4t.events order by event_date,id`;
-      const goals = await tx`select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.xmin::text as version,
-        coalesce(totals.saved,0)::text as saved,
-        totals.operation_count,
-        coalesce((select jsonb_agg(to_jsonb(h) order by h.sort_id desc) from (
-          select c.id as sort_id,c.user_id::text,c.amount::text,c.comment,to_char(c.created_at at time zone ${pair.tz},'DD.MM.YYYY HH24:MI') as local_time
-          from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id order by c.created_at desc,c.id desc limit 20
-        ) h),'[]'::jsonb) as history from p4t.goals g cross join lateral (select sum(c.amount) as saved,count(*)::int as operation_count from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id) totals order by g.archived,g.created_at desc`;
-      const savingsMonthly=await tx`with bounds as (select date_trunc('month',${pair.today}::date)::date as current_month),
-        months as (select generate_series(current_month-interval '11 months',current_month,interval '1 month')::date as month from bounds),
-        sums as (select greatest(date_trunc('month',c.created_at at time zone ${pair.tz})::date,(select min(month) from months)-1) as month,sum(c.amount) as amount from p4t.contributions c join p4t.goals g on g.id=c.goal_id and g.couple_id=c.couple_id where not g.archived group by 1),
-        opening as (select coalesce(sum(amount),0) as balance from sums where month<(select min(month) from months))
-        select to_char(m.month,'YYYY-MM') as month,(opening.balance+sum(coalesce(s.amount,0)) over(order by m.month))::text as balance,coalesce(s.amount,0)::text as net from months m cross join opening left join sums s on s.month=m.month order by m.month`;
+      // One grouped scan of contribution amounts for balances, counts and the
+      // monthly chart; indexed history queries still return only 20 rows per goal.
+      const [goalData] = await tx`with bounds as (
+        select date_trunc('month',${pair.today}::date)::date as current_month,
+          (date_trunc('month',${pair.today}::date)-interval '11 months')::date as first_month
+      ), goal_scope as materialized (
+        select id,couple_id,title,emoji,target,deadline,archived,created_at,xmin::text as version
+        from p4t.goals where couple_id=${me.couple_id}
+      ), by_month as materialized (
+        select c.goal_id,greatest(date_trunc('month',c.created_at at time zone ${pair.tz})::date,b.first_month-1) as month,
+          sum(c.amount) as amount,count(*)::int as n
+        from goal_scope g join p4t.contributions c on c.goal_id=g.id and c.couple_id=g.couple_id cross join bounds b group by 1,2
+      ), totals as (
+        select goal_id,sum(amount) as saved,sum(n)::int as operation_count from by_month group by goal_id
+      ), goal_rows as (
+        select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.version,
+          g.created_at as sort_created_at,coalesce(t.saved,0)::text as saved,coalesce(t.operation_count,0) as operation_count,
+          coalesce((select jsonb_agg(to_jsonb(h) order by h.sort_id desc) from (
+            select c.id as sort_id,c.user_id::text,c.amount::text,c.comment,to_char(c.created_at at time zone ${pair.tz},'DD.MM.YYYY HH24:MI') as local_time
+            from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id order by c.created_at desc,c.id desc limit 20
+          ) h),'[]'::jsonb) as history
+        from goal_scope g left join totals t on t.goal_id=g.id
+      ), months as (
+        select generate_series(first_month,current_month,interval '1 month')::date as month from bounds
+      ), sums as (
+        select bm.month,sum(bm.amount) as amount from by_month bm join goal_scope g on g.id=bm.goal_id where not g.archived group by bm.month
+      ), opening as (
+        select coalesce(sum(amount),0) as balance from sums where month<(select first_month from bounds)
+      ), savings_rows as (
+        select to_char(m.month,'YYYY-MM') as month,
+          (opening.balance+sum(coalesce(s.amount,0)) over(order by m.month))::text as balance,
+          coalesce(s.amount,0)::text as net from months m cross join opening left join sums s on s.month=m.month
+      )
+      select coalesce((select jsonb_agg(to_jsonb(g)-'sort_created_at' order by g.archived,g.sort_created_at desc,g.id) from goal_rows g),'[]'::jsonb) as goals,
+        coalesce((select jsonb_agg(to_jsonb(s) order by s.month) from savings_rows s),'[]'::jsonb) as "savingsMonthly"`;
+      const {goals,savingsMonthly}=goalData;
       const wishes = await tx`select id::text,title,category,note,done_at::text,xmin::text as version from p4t.wishes order by done_at nulls first,created_at desc`;
       const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,g.xmin::text as version,p.status as my_plan,p.xmin::text as plan_version from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
       return {state:'ready',me:{id:me.id,name:me.name,display_name:me.display_name,quiet:me.quiet,news:me.news,widgets:me.widgets,version:me.version},pair,members,events,goals,wishes,gifts,savingsMonthly,notification};
