@@ -11,11 +11,11 @@ const fixture={state:'ready',me:{id:'1',name:'A'},pair:{id:'test',today:'2027-01
  {id:'3',kind:'important',title:'Важная встреча',event_date:'2027-01-03',version:'v',delete_version:'3'},
  {id:'4',kind:'trip',title:'Поездка',event_date:'2027-01-04',version:'v',delete_version:'4'}
 ],goals:[
- {id:'1',title:'Автомобиль',target:'500000.25',saved:'120000.10',savingsMonthly:[{month:'2026-12',balance:'100000',net:'100000'},{month:'2027-01',balance:'120000.10',net:'20000.10'}],emoji:'🚗',version:'1',archived:false},
+ {id:'1',title:'Автомобиль',target:'500000.25',saved:'120000.10',savingsMonthly:[{month:'2026-08',balance:'0.00',net:'0.00'},{month:'2026-09',balance:'5000',net:'5000'},{month:'2026-10',balance:'0',net:'-5000'},{month:'2026-11',balance:'100000',net:'100000'},{month:'2026-12',balance:'100000',net:'0.00'},{month:'2027-01',balance:'120000.10',net:'20000.10'}],emoji:'🚗',version:'1',archived:false},
  {id:'2',title:'Отпуск',target:'100000',saved:'110000',savingsMonthly:[{month:'2027-01',balance:'110000',net:'110000'}],version:'2',archived:false},
- {id:'3',title:'Третья цель',target:'50',saved:'0',version:'3',archived:false},
+ {id:'3',title:'Третья цель',target:'50',saved:'0',savingsMonthly:[{month:'2027-01',balance:'0',net:'0'}],version:'3',archived:false},
  {id:'4',title:'Архивная цель',target:'100',saved:'5.00',version:'4',archived:true}
-],savingsMonthly:[{month:'2026-12',balance:'100000',net:'100000'},{month:'2027-01',balance:'230000.10',net:'130000.10'}],wishes:[],gifts:[{id:'1',owner_id:'1',title:'Книга',price:'100',url:'https://example.com/book',version:'1',priority:2}]};
+],savingsMonthly:[{month:'2026-08',balance:'0.00',net:'0.00'},{month:'2026-09',balance:'5000',net:'5000'},{month:'2026-10',balance:'0',net:'-5000'},{month:'2026-11',balance:'100000',net:'100000'},{month:'2026-12',balance:'100000',net:'0.00'},{month:'2027-01',balance:'230000.10',net:'130000.10'}],wishes:[],gifts:[{id:'1',owner_id:'1',title:'Книга',price:'100',url:'https://example.com/book',version:'1',priority:2}]};
 const browser=await chromium.launch({headless:true});
 try{
  for(const width of [320,390,680]){
@@ -72,12 +72,28 @@ try{
   assert.match(await page.locator('.total-saved').innerText(),/230[\s\u00a0]000,1/);
   assert.equal(await page.getByRole('heading',{name:'Накопления по месяцам',exact:true}).count(),1);
   const monthly=page.locator('details.goal-monthly');
-  assert.equal(await monthly.count(),2);
+  assert.equal(await monthly.count(),3);
   assert.equal(await page.locator('details.goal-monthly[open]').count(),0);
   await monthly.first().locator('summary').click();
   assert.equal(await monthly.first().getAttribute('open'),'');
   assert.match(await monthly.first().innerText(),/120[\s\u00a0]000,1/);
   assert.equal(await monthly.nth(1).getAttribute('open'),null);
+  const individual=monthly.first().locator('.savings-chart'),total=page.locator('.card.admin-chart.savings-chart');
+  const labels=['09.2026','10.2026','11.2026','12.2026','01.2027'];
+  assert.deepEqual(await individual.locator('.month-label').allTextContents(),labels);
+  assert.deepEqual(await total.locator('.month-label').allTextContents(),labels);
+  assert.match(await individual.locator('.row').nth(3).locator('.month-values').innerText(),/100[\s\u00a0]000 ₽\s+0 ₽/);
+  assert.match(await individual.locator('.row').nth(1).locator('.month-values').innerText(),/0 ₽\s+-5[\s\u00a0]000 ₽/);
+  for(const chart of [individual,total]){
+    assert.equal(await chart.locator('.month-label').first().evaluate(n=>getComputedStyle(n).fontSize),'12px');
+    assert.equal(await chart.locator('.month-values strong').first().evaluate(n=>getComputedStyle(n).fontSize),'12px');
+    assert.equal(await chart.locator('.month-label').first().evaluate(n=>getComputedStyle(n).whiteSpace),'nowrap');
+    assert.equal(await chart.locator('.row').evaluateAll(rows=>rows.every(r=>r.scrollWidth<=r.clientWidth+1)),true);
+  }
+  await monthly.nth(2).locator('summary').click();
+  assert.equal(await monthly.nth(2).locator('.month-label').count(),0);
+  assert.match(await monthly.nth(2).innerText(),/Пока нет накоплений/);
+  await monthly.nth(2).locator('summary').click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await monthly.first().locator('summary').click();
   await page.getByRole('button',{name:'+ Новая цель',exact:true}).click();
