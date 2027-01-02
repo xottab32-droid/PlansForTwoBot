@@ -22,6 +22,17 @@ export function parseRecordChange(action:unknown, raw:unknown) {
   }
   if(action==='wish_status' && typeof v.done==='boolean')return {action,id,version,done:v.done} as const;
   if(action==='goal_archive' && typeof v.archived==='boolean')return {action,id,version,archived:v.archived} as const;
+  if(action==='gift_received'&&typeof v.received==='boolean'&&v.confirm===true)return {action,id,version,received:v.received} as const;
+  if(action==='gift_reminder'){
+    const planVersion=v.planVersion,date=v.date;
+    if(!validVersion(planVersion))return null;
+    if(date!==null){
+      if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return null;
+      const d=new Date(date+'T00:00:00Z');
+      if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==date||date<'1900-01-01'||date>'2200-12-31')return null;
+    }
+    return {action,id,version,planVersion,date:date as string|null} as const;
+  }
   if(action==='gift_status'){
     const status=v.status,planVersion=v.planVersion;
     if(status!=='picked'&&status!=='bought'&&status!=='given'&&status!=='clear')return null;

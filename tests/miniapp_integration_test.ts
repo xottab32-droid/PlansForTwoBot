@@ -21,8 +21,11 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
   let failNextNotice=false;
   globalThis.fetch=(async(input,init)=>{
     if(String(input)==='https://api.telegram.org/bot'+token+'/getWebhookInfo')return new Response(JSON.stringify({ok:true,result:{url:'https://example.test/secret',pending_update_count:0}}));
-    assertEquals(String(input),'https://api.telegram.org/bot'+token+'/sendMessage');
-    calls.push(JSON.parse(String(init?.body)));
+    const method=String(input).split('/').at(-1);
+    if(['sendPhoto','sendVideo','sendDocument'].includes(method??'')){
+      assert(init?.body instanceof FormData);assertEquals(init.body.get('chat_id'),'710005');
+      calls.push({media:method,caption:init.body.get('caption')});
+    }else{assertEquals(String(input),'https://api.telegram.org/bot'+token+'/sendMessage');calls.push(JSON.parse(String(init?.body)));}
     if(failNextNotice){failNextNotice=false;return new Response(JSON.stringify({ok:false,error_code:502}),{status:502})}
     return new Response(JSON.stringify({ok:true,result:{message_id:calls.length}}),{status:200});
   }) as typeof fetch;
@@ -220,5 +223,83 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     await call(710003,'delete_event',{record:{id:finalEvent.id,version:finalEvent.delete_version,confirm:true}},409);
     snap=await call(710001,'delete_event',{record:{id:finalEvent.id,version:finalEvent.delete_version,confirm:true}});
     assertEquals(snap.events.length,0);
+    // Goal scheduling: exact balance, pair scope, receipt retry and linked event.
+    snap=await call(710001,'create_goal',create('create_goal',{title:'Plan trip',target:'100',emoji:'✈️'}));
+    let plannedGoal=snap.goals.find((x:any)=>x.title==='Plan trip');
+    const eventRequest=create('create_event',{kind:'trip',title:'Trip planned',date:snap.pair.today,goalId:plannedGoal.id});
+    await call(710001,'create_event',eventRequest,409);
+    await call(710003,'create_event',eventRequest,409);
+    snap=await call(710001,'contribution',{goal:{id:plannedGoal.id,version:plannedGoal.version,amount:'100'}});
+    snap=await call(710001,'create_event',eventRequest);
+    assertEquals(snap.events.filter((x:any)=>x.goal_id===plannedGoal.id).length,1);
+    snap=await call(710001,'create_event',eventRequest);
+    assertEquals(snap.events.filter((x:any)=>x.goal_id===plannedGoal.id).length,1);
+    // Owner's received flag and private reminder: never expose the plan to the owner.
+    snap=await call(710001,'create_gift',create('create_gift',{title:'Private test',priority:'2',category:'other',occasion:'any'}));
+    let privateGift=snap.gifts.find((x:any)=>x.title==='Private test');
+    snap=await call(710002,'gift_status',{record:{id:privateGift.id,version:privateGift.version,status:'picked',planVersion:null}});
+    privateGift=snap.gifts.find((x:any)=>x.title==='Private test');
+    const reminder={id:privateGift.id,version:privateGift.version,planVersion:privateGift.plan_version,date:snap.pair.today};
+    await call(710001,'gift_reminder',{record:reminder},409);
+    await call(710003,'gift_reminder',{record:reminder},409);
+    snap=await call(710002,'gift_reminder',{record:reminder});
+    privateGift=snap.gifts.find((x:any)=>x.title==='Private test');assertEquals(privateGift.my_remind_on,snap.pair.today);
+    await call(710002,'gift_reminder',{record:reminder},409);
+    let ownerGift=(await call(710001)).gifts.find((x:any)=>x.id===privateGift.id);
+    assertEquals(ownerGift.my_remind_on,null);assertEquals(ownerGift.my_plan,null);
+    snap=await call(710002,'gift_reminder',{record:{...reminder,planVersion:privateGift.plan_version,date:null}});
+    privateGift=snap.gifts.find((x:any)=>x.title==='Private test');assertEquals(privateGift.my_remind_on,null);
+    snap=await call(710002,'gift_reminder',{record:{...reminder,planVersion:privateGift.plan_version}});
+    await call(710002,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:true,confirm:true}},409);
+    await call(710003,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:true,confirm:true}},409);
+    snap=await call(710001,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:true,confirm:true}});
+    ownerGift=snap.gifts.find((x:any)=>x.id===ownerGift.id);assert(ownerGift.received_at);assertEquals(ownerGift.my_plan,null);assertEquals(ownerGift.my_remind_on,null);
+    assertEquals((await sql`select count(*)::int as n from p4t.gift_plans where gift_id=${ownerGift.id}`)[0].n,0);
+    const notices=await sql`select tg_id::text,reminder_key from p4t.reminder_deliveries where couple_id=${a.id} and reminder_key like 'grem:received:%'`;
+    assertEquals(notices.length,1);assertEquals(notices[0].tg_id,'710002');
+    const ownerNotices=await inCouple(a.id,async tx=>(await tx`select id from p4t.reminder_deliveries where reminder_key like 'grem:received:%'`) as {id:number}[],710001);
+    assertEquals(ownerNotices.length,0);
+    snap=await call(710001,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:false,confirm:true}});
+    assertEquals(snap.gifts.find((x:any)=>x.id===ownerGift.id).received_at,null);
+    // Media preview only to admin; signed existing confirmation handles queue/retries.
+    async function media(actor:number,kind:string,file:File){
+      const form=new FormData();form.set('segment','all');form.set('kind',kind);form.set('caption','test media');form.set('file',file);
+      const res=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin,'X-MiniApp-Init-Data':signed(actor)},body:form}));
+      return {status:res.status,value:await res.json()};
+    }
+    const preflight=await handleMiniApp(new Request(origin+'/api',{method:'OPTIONS',headers:{origin,'Access-Control-Request-Headers':'x-miniapp-init-data'}}));
+    assertEquals(preflight.status,204);assert(preflight.headers.get('access-control-allow-headers')?.toLowerCase().includes('x-miniapp-init-data'));
+    const unauthenticated=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin},body:new FormData()}));assertEquals(unauthenticated.status,401);
+    // Previous admin checks deliberately revoked the allowlist. Restore only the test admin.
+    await sql`update p4t.config set value='710005' where key='admin_ids'`;
+    const beforeMedia=calls.length;
+    const sample=new File([new Uint8Array([1,2,3])],'sample.pdf',{type:'application/pdf'});
+    assertEquals((await media(710001,'document',sample)).status,403);
+    assertEquals((await media(710005,'photo',sample)).status,400);
+    assertEquals((await media(710005,'document',new File([new Uint8Array(8*1024*1024+65537)],'oversize.pdf',{type:'application/pdf'}))).status,413);
+    assertEquals(calls.length,beforeMedia);
+    for(const [kind,mime,name] of [['photo','image/png','photo.png'],['video','video/mp4','video.mp4'],['document','application/pdf','doc.pdf']]){
+      const preview=await media(710005,kind,new File([new Uint8Array([1,2,3])],name,{type:mime}));
+      assertEquals(preview.status,200);assertEquals(preview.value.state,'preview');
+      const countBefore=(await sql`select count(*)::int as n from p4t.broadcasts`)[0].n;
+      const sent=await call(710005,'admin_broadcast_send',{payload:preview.value.payload,signature:preview.value.signature});
+      const repeated=await call(710005,'admin_broadcast_send',{payload:preview.value.payload,signature:preview.value.signature});
+      assertEquals(sent.id,repeated.id);assertEquals((await sql`select count(*)::int as n from p4t.broadcasts`)[0].n,countBefore+1);
+      await call(710005,'admin_broadcast_cancel',{id:sent.id,confirm:true});
+    }
+    // Leave: preserve shared data for remaining member, reject stale and foreign scope.
+    const expectedMembers=['710001','710002'];
+    await call(710001,'leave_pair',{expectedMembers,confirm:false,deleteAll:false},400);
+    await call(710001,'leave_pair',{expectedMembers,confirm:true,deleteAll:true},400);
+    await call(710001,'leave_pair',{expectedCouple:b.id,expectedMembers,confirm:true,deleteAll:false},409);
+    const left=await call(710001,'leave_pair',{expectedMembers,confirm:true,deleteAll:false});
+    assertEquals(left.state,'no_pair');assertEquals((await call(710001)).state,'no_pair');
+    assertEquals((await call(710002)).goals.some((g:any)=>g.title==='Plan trip'),true);
+    assertEquals((await sql`select count(*)::int as n from p4t.gifts where couple_id=${a.id} and owner_id=710001`)[0].n,0);
+    await call(710002,'leave_pair',{expectedMembers,confirm:true,deleteAll:false},409);
+    await call(710002,'leave_pair',{expectedMembers:['710002'],confirm:true,deleteAll:false},400);
+    assertEquals((await call(710002,'leave_pair',{expectedMembers:['710002'],confirm:true,deleteAll:true})).state,'no_pair');
+    assertEquals((await sql`select count(*)::int as n from p4t.couples where id=${a.id}`)[0].n,0);
+    assertEquals((await call(710003)).state,'ready');
   }finally{globalThis.fetch=oldFetch;await closeDb()}
 }});

@@ -30,7 +30,9 @@ export function parseCreate(action:unknown, raw:unknown, request:unknown) {
       const yearly=['birthday','anniversary','relationship'].includes(kind),time=['date','important','trip'].includes(kind)?str('time',5,true):null;
       if(time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return null;
       const who=kind==='birthday'?choice('who',['me','partner','other']):'other';
-      return {action,request,kind,yearly,who,title:str('title',100)!,date:date('date')!,time,place:['date','trip'].includes(kind)?str('place',150,true):null,note:str('note',500,true)} as const;
+      const goalId=v.goalId;
+      if(goalId!==undefined&&(typeof goalId!=='string'||!/^[1-9]\d{0,18}$/.test(goalId)||BigInt(goalId)>9223372036854775807n||yearly))return null;
+      return {action,request,kind,yearly,who,title:str('title',100)!,date:date('date')!,time,place:['date','trip'].includes(kind)?str('place',150,true):null,note:str('note',500,true),...(typeof goalId==='string'?{goalId}:{})} as const;
     }
     if(action==='create_goal')return {action,request,title:str('title',80)!,target:money('target')!,deadline:date('deadline',true),emoji:choice('emoji',['🎯','🚗','✈️','🏠','💍','🎁','💻','🛋'])} as const;
     if(action==='create_wish')return {action,request,title:str('title',100)!,category:choice('category',['food','cafe','show','walk','fun','trip','other']),note:str('note',500,true)} as const;
