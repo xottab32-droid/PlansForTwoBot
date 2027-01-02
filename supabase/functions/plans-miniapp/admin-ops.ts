@@ -54,6 +54,48 @@ export async function adminOverview(){
     from p4t.miniapp_metrics m cross join t where m.day>t.day-7`;
   return {health,webhook,broadcasts,activity,apiMetrics,segments:Object.entries(SEGMENTS).map(([id,s])=>({id,label:s.n}))};
 }
+// Limit uploads independently of the 32 KiB JSON API. Authenticate before
+// reading any file bytes. Only Telegram receives the uploaded media.
+const MAX_MEDIA_BYTES=8*1024*1024;
+async function boundedMultipart(req:Request):Promise<FormData|null>{
+  const limit=MAX_MEDIA_BYTES+65536;
+  const length=req.headers.get('content-length');
+  if(length!==null&&Number(length)>limit)return null;
+  if(!req.body)return null;
+  const reader=req.body.getReader(),chunks:Uint8Array<ArrayBuffer>[]=[];
+  let size=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      size+=value.byteLength;if(size>limit){await reader.cancel();return null}
+      chunks.push(new Uint8Array(value));
+    }
+  }finally{reader.releaseLock()}
+  return await new Response(new Blob(chunks),{headers:{'Content-Type':req.headers.get('content-type')!}}).formData();
+}
+export async function adminMediaPreview(id:number,req:Request,token:string){
+  const sql=db(),admins=await currentAdmins(sql);
+  if(!admins.includes(id))return {status:403,body:{error:'forbidden'}};
+  let form:FormData|null;try{form=await boundedMultipart(req)}catch{return {status:400,body:{error:'invalid_media'}}}
+  if(!form)return {status:413,body:{error:'media_too_large'}};
+  const segment=form.get('segment'),caption=form.get('caption'),kind=form.get('kind'),file=form.get('file');
+  if(!isSegment(segment)||typeof caption!=='string'||[...caption].length>1024||
+    (kind!=='photo'&&kind!=='video'&&kind!=='document')||!(file instanceof File)||file.size<1||file.size>MAX_MEDIA_BYTES||
+    file.name.length>180||/[\x00-\x1f\x7f]/.test(file.name)||
+    [...form.keys()].some(k=>!['segment','caption','kind','file'].includes(k))||
+    ['segment','caption','kind','file'].some(k=>form!.getAll(k).length!==1))return {status:400,body:{error:'invalid_media'}};
+  if((kind==='photo'&&!['image/jpeg','image/png'].includes(file.type))||(kind==='video'&&file.type!=='video/mp4'))return {status:400,body:{error:'invalid_media_type'}};
+  const {count:n,digest}=await audience(sql,segment,admins);
+  // No arbitrary URL fetching or user-controlled chat IDs. The preview is sent
+  // to the authenticated admin only, never queued until signed confirmation.
+  const method=kind==='photo'?'sendPhoto':kind==='video'?'sendVideo':'sendDocument';
+  const outgoing=new FormData();outgoing.set('chat_id',String(id));outgoing.set('caption',caption);outgoing.set(kind,file,file.name);
+  const response=await fetch('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',body:outgoing,signal:AbortSignal.timeout(60000)});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.ok||!validId(result.result?.message_id))throw Error('media_preview_failed');
+  const payload=JSON.stringify([id,segment,result.result.message_id,n,Date.now()+10*60*1000,digest]);
+  return {status:200,body:{state:'preview',count:n,payload,signature:await signature(token,payload)}};
+}
 export async function adminBroadcast(id:number,action:string,input:Record<string,unknown>,token:string){
   const sql=db(),admins=await currentAdmins(sql);
   if(!admins.includes(id))return {status:403,body:{error:'forbidden'}};

@@ -21,8 +21,11 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
   let failNextNotice=false;
   globalThis.fetch=(async(input,init)=>{
     if(String(input)==='https://api.telegram.org/bot'+token+'/getWebhookInfo')return new Response(JSON.stringify({ok:true,result:{url:'https://example.test/secret',pending_update_count:0}}));
-    assertEquals(String(input),'https://api.telegram.org/bot'+token+'/sendMessage');
-    calls.push(JSON.parse(String(init?.body)));
+    const method=String(input).split('/').at(-1);
+    if(['sendPhoto','sendVideo','sendDocument'].includes(method??'')){
+      assert(init?.body instanceof FormData);assertEquals(init.body.get('chat_id'),'710005');
+      calls.push({media:method,caption:init.body.get('caption')});
+    }else{assertEquals(String(input),'https://api.telegram.org/bot'+token+'/sendMessage');calls.push(JSON.parse(String(init?.body)));}
     if(failNextNotice){failNextNotice=false;return new Response(JSON.stringify({ok:false,error_code:502}),{status:502})}
     return new Response(JSON.stringify({ok:true,result:{message_id:calls.length}}),{status:200});
   }) as typeof fetch;
@@ -258,5 +261,39 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     assertEquals(ownerNotices.length,0);
     snap=await call(710001,'gift_received',{record:{id:ownerGift.id,version:ownerGift.version,received:false,confirm:true}});
     assertEquals(snap.gifts.find((x:any)=>x.id===ownerGift.id).received_at,null);
+    // Media preview only to admin; signed existing confirmation handles queue/retries.
+    async function media(actor:number,kind:string,file:File){
+      const form=new FormData();form.set('segment','all');form.set('kind',kind);form.set('caption','test media');form.set('file',file);
+      const res=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin,'X-MiniApp-Init-Data':signed(actor)},body:form}));
+      return {status:res.status,value:await res.json()};
+    }
+    const beforeMedia=calls.length;
+    const sample=new File([new Uint8Array([1,2,3])],'sample.pdf',{type:'application/pdf'});
+    assertEquals((await media(710001,'document',sample)).status,403);
+    assertEquals((await media(710005,'photo',sample)).status,400);
+    assertEquals(calls.length,beforeMedia);
+    for(const [kind,mime,name] of [['photo','image/png','photo.png'],['video','video/mp4','video.mp4'],['document','application/pdf','doc.pdf']]){
+      const preview=await media(710005,kind,new File([new Uint8Array([1,2,3])],name,{type:mime}));
+      assertEquals(preview.status,200);assertEquals(preview.value.state,'preview');
+      const countBefore=(await sql`select count(*)::int as n from p4t.broadcasts`)[0].n;
+      const sent=await call(710005,'admin_broadcast_send',{payload:preview.value.payload,signature:preview.value.signature});
+      const repeated=await call(710005,'admin_broadcast_send',{payload:preview.value.payload,signature:preview.value.signature});
+      assertEquals(sent.id,repeated.id);assertEquals((await sql`select count(*)::int as n from p4t.broadcasts`)[0].n,countBefore+1);
+      await call(710005,'admin_broadcast_cancel',{id:sent.id,confirm:true});
+    }
+    // Leave: preserve shared data for remaining member, reject stale and foreign scope.
+    const expectedMembers=['710001','710002'];
+    await call(710001,'leave_pair',{expectedMembers,confirm:false,deleteAll:false},400);
+    await call(710001,'leave_pair',{expectedMembers,confirm:true,deleteAll:true},400);
+    await call(710001,'leave_pair',{expectedCouple:b.id,expectedMembers,confirm:true,deleteAll:false},409);
+    const left=await call(710001,'leave_pair',{expectedMembers,confirm:true,deleteAll:false});
+    assertEquals(left.state,'no_pair');assertEquals((await call(710001)).state,'no_pair');
+    assertEquals((await call(710002)).goals.some((g:any)=>g.title==='Plan trip'),true);
+    assertEquals((await sql`select count(*)::int as n from p4t.gifts where couple_id=${a.id} and owner_id=710001`)[0].n,0);
+    await call(710002,'leave_pair',{expectedMembers,confirm:true,deleteAll:false},409);
+    await call(710002,'leave_pair',{expectedMembers:['710002'],confirm:true,deleteAll:false},400);
+    assertEquals((await call(710002,'leave_pair',{expectedMembers:['710002'],confirm:true,deleteAll:true})).state,'no_pair');
+    assertEquals((await sql`select count(*)::int as n from p4t.couples where id=${a.id}`)[0].n,0);
+    assertEquals((await call(710003)).state,'ready');
   }finally{globalThis.fetch=oldFetch;await closeDb()}
 }});

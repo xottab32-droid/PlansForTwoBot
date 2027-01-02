@@ -1,7 +1,7 @@
 // Telegram Mini App: authenticated snapshots and scoped mutations. No webhook changes.
 import { db } from '../plans-for-two/db.ts';
 import { collectStats } from '../plans-for-two/admin_stats.ts';
-import { adminOverview, adminBroadcast } from './admin-ops.ts';
+import { adminOverview, adminBroadcast, adminMediaPreview } from './admin-ops.ts';
 import { recordMiniAppTelemetry } from './telemetry.ts';
 import { verifyInitData } from './auth.ts';
 import { parseEventEdit } from './event-edit.ts';
@@ -10,6 +10,7 @@ import { parseCreate, fingerprint } from './create-record.ts';
 import { parseRecordChange } from './record-change.ts';
 import { parseSettings } from './settings.ts';
 import { notificationText } from './notice.ts';
+import { leavePair } from './leave-pair.ts';
 
 const json = (body: unknown, status: number, origin: string | null) => {
   const headers = new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Vary':'Origin','X-Content-Type-Options':'nosniff'});
@@ -53,11 +54,21 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
   if (!origin || !allowed.includes(origin)) return json({error:'origin_not_allowed'},403,null);
   if (req.method === 'OPTIONS') return new Response(null,{status:204,headers:{
     'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS',
-    'Access-Control-Allow-Headers':'Content-Type','Vary':'Origin','Cache-Control':'no-store'
+    'Access-Control-Allow-Headers':'Content-Type, X-MiniApp-Init-Data','Vary':'Origin','Cache-Control':'no-store'
   }});
   if (req.method !== 'POST') return json({error:'method_not_allowed'},405,origin);
   try {
-    if(req.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'unsupported_media_type'},415,origin);
+    const type=req.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    if(type==='multipart/form-data'){
+      const token=Deno.env.get('PLANS_BOT_TOKEN');
+      if(!token)return json({error:'not_configured'},503,origin);
+      const id=await verifyInitData(req.headers.get('x-miniapp-init-data'),token);
+      if(!id)return json({error:'unauthorized'},401,origin);
+      tracking.id=id;
+      const result=await adminMediaPreview(id,req,token);
+      return json(result.body,result.status,origin);
+    }
+    if(type!=='application/json')return json({error:'unsupported_media_type'},415,origin);
     let raw:string|null;
     try{raw=await readBody(req)}catch{return json({error:'invalid_request'},400,origin)}
     if (raw===null || raw.length > 20000) return json({error:'request_too_large'},413,origin);
@@ -74,6 +85,11 @@ async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}
     // against the HMAC-verified Telegram identity, before any scoped role switch.
     const [config] = await db()`select value from p4t.config where key='admin_ids'`;
     const isAdmin = String(config?.value ?? '').split(',').some((value) => Number(value.trim()) === id);
+    if(action==='leave_pair'){
+      tracking.usage=true;
+      const result=await leavePair(id,input);
+      return json({...result.body,...(result.status===200?{isAdmin}:{})},result.status,origin);
+    }
     if (action === 'admin_stats') {
       if (!isAdmin) return json({error:'forbidden'},403,origin);
       const started=performance.now();
