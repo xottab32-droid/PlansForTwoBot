@@ -267,10 +267,14 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
       const res=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin,'X-MiniApp-Init-Data':signed(actor)},body:form}));
       return {status:res.status,value:await res.json()};
     }
+    const preflight=await handleMiniApp(new Request(origin+'/api',{method:'OPTIONS',headers:{origin,'Access-Control-Request-Headers':'x-miniapp-init-data'}}));
+    assertEquals(preflight.status,204);assert(preflight.headers.get('access-control-allow-headers')?.toLowerCase().includes('x-miniapp-init-data'));
+    const unauthenticated=await handleMiniApp(new Request(origin+'/api',{method:'POST',headers:{origin},body:new FormData()}));assertEquals(unauthenticated.status,401);
     const beforeMedia=calls.length;
     const sample=new File([new Uint8Array([1,2,3])],'sample.pdf',{type:'application/pdf'});
     assertEquals((await media(710001,'document',sample)).status,403);
     assertEquals((await media(710005,'photo',sample)).status,400);
+    assertEquals((await media(710005,'document',new File([new Uint8Array(8*1024*1024+65537)],'oversize.pdf',{type:'application/pdf'}))).status,413);
     assertEquals(calls.length,beforeMedia);
     for(const [kind,mime,name] of [['photo','image/png','photo.png'],['video','video/mp4','video.mp4'],['document','application/pdf','doc.pdf']]){
       const preview=await media(710005,kind,new File([new Uint8Array([1,2,3])],name,{type:mime}));

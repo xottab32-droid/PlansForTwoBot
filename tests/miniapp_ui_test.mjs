@@ -21,13 +21,13 @@ try{
  for(const width of [320,390,680]){
   const page=await browser.newPage({viewport:{width,height:800},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));
-  let snapshot=structuredClone(fixture),snapshotRequests=0,snapshotUnavailable=false,mutations=[];
-  page.on('dialog',d=>d.accept());
+  let snapshot=structuredClone(fixture),snapshotRequests=0,snapshotUnavailable=false,mutations=[],confirmAnswers=[],confirmTexts=[],mediaRequests=0;
+  page.on('dialog',d=>{confirmTexts.push(d.message());return confirmAnswers.shift()===false?d.dismiss():d.accept()});
   await page.route('**/*',async route=>{
    const url=route.request().url();
    if(url==='https://miniapp.test/')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
    if(url==='https://telegram.org/js/telegram-web-app.js')return route.fulfill({contentType:'application/javascript',body:"window.Telegram={WebApp:{initData:'test-only',colorScheme:'dark',ready(){},expand(){},onEvent(name,fn){if(name==='themeChanged')window.themeCallback=fn;if(name==='activated')window.activateCallback=fn}}};"});
-   if(url==='https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp'){const payload=route.request().postDataJSON(),action=payload.action;if(['create_event','gift_received','gift_reminder'].includes(action)){mutations.push(payload);if(action==='gift_received')snapshot.gifts[0].received_at=payload.record.received?'2027-01-01':null;if(action==='gift_reminder')snapshot.gifts[1].my_remind_on=payload.record.date;}if(!action){snapshotRequests++;if(snapshotUnavailable)return route.fulfill({status:503,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{}'})}return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(action==='admin_stats'?{state:'admin_stats',stats:{users:5,at:'01.01 00:00',daily:[]},overview:{health:{},webhook:{configured:true,pending:0},activity:{dau:2},apiMetrics:{requests_today:10},segments:[{id:'all',label:'Все пользователи'}],broadcasts:[]},elapsedMs:5}:action==='admin_broadcast_preview'?{state:'preview',count:3,payload:'signed',signature:'test'}:action==='admin_broadcast_send'?{state:'queued',id:'1',count:3}:snapshot)});}
+   if(url==='https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp'){if(route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, X-MiniApp-Init-Data'}});if((route.request().headers()['content-type']||'').startsWith('multipart/form-data')){assert.equal(route.request().headers()['x-miniapp-init-data'],'test-only');mediaRequests++;return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify({state:'preview',count:3,payload:'signed-media',signature:'test'})})}const payload=route.request().postDataJSON(),action=payload.action;if(action==='leave_pair'){mutations.push(payload);snapshot={state:'no_pair'};}if(['create_event','gift_received','gift_reminder'].includes(action)){mutations.push(payload);if(action==='gift_received')snapshot.gifts[0].received_at=payload.record.received?'2027-01-01':null;if(action==='gift_reminder')snapshot.gifts[1].my_remind_on=payload.record.date;}if(!action){snapshotRequests++;if(snapshotUnavailable)return route.fulfill({status:503,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{}'})}return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(action==='admin_stats'?{state:'admin_stats',stats:{users:5,at:'01.01 00:00',daily:[]},overview:{health:{},webhook:{configured:true,pending:0},activity:{dau:2},apiMetrics:{requests_today:10},segments:[{id:'all',label:'Все пользователи'}],broadcasts:[]},elapsedMs:5}:action==='admin_broadcast_preview'?{state:'preview',count:3,payload:'signed',signature:'test'}:action==='admin_broadcast_send'?{state:'queued',id:'1',count:3}:snapshot)});}
    return route.abort();
   });
   await page.goto('https://miniapp.test/');
@@ -141,6 +141,15 @@ try{
   await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
   await page.getByRole('button',{name:'Отправить 3',exact:true}).click();
   await page.getByRole('heading',{name:'Пользователи',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Новая медиарассылка',exact:true}).click();
+  await page.getByLabel('Тип файла',{exact:true}).selectOption('document');
+  await page.getByLabel('Файл',{exact:true}).setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-test')});
+  await page.getByLabel('Подпись',{exact:true}).fill('Тест документа');
+  await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+  await page.getByRole('button',{name:'Отправить 3',exact:true}).waitFor();
+  assert.equal(mediaRequests,1);
+  await page.getByRole('button',{name:'Отправить 3',exact:true}).click();
+  await page.getByRole('heading',{name:'Пользователи',exact:true}).waitFor();
   await page.getByRole('button',{name:'Назад',exact:true}).click();
   await page.locator('nav button').first().click();
   snapshot={...structuredClone(fixture),goals:[],events:[]};
@@ -149,6 +158,27 @@ try{
   assert.equal(await page.locator('.home-event').count(),0);
   assert.equal(await page.locator('.home-goal').count(),0);
   assert.equal(await page.getByText('Пока нет ближайших событий',{exact:true}).count(),1);
+  await page.locator('nav button').nth(1).click();
+  assert.equal(await page.getByText('Часть действий доступна в боте.',{exact:true}).count(),0);
+  await page.locator('#settings').click();
+  const beforeLeave=mutations.length;
+  confirmAnswers.push(false);
+  await page.getByRole('button',{name:'Выйти из пары',exact:true}).click();
+  assert.equal(mutations.length,beforeLeave);
+  await page.getByRole('button',{name:'Выйти из пары',exact:true}).click();
+  await page.getByRole('heading',{name:'Создайте пару',exact:true}).waitFor();
+  assert.deepEqual(mutations.at(-1).expectedMembers,['1','2']);assert.equal(mutations.at(-1).deleteAll,false);
+  snapshot={...structuredClone(fixture),members:[fixture.members[0]]};
+  await page.locator('#refresh').click();
+  await page.locator('#settings').click();
+  await page.getByRole('button',{name:'Выйти из пары',exact:true}).waitFor();
+  confirmAnswers.push(true,false);
+  await page.getByRole('button',{name:'Выйти из пары',exact:true}).click();
+  assert.equal(mutations.length,beforeLeave+1);
+  assert.match(confirmTexts.at(-1),/безвозвратное удаление/);
+  await page.getByRole('button',{name:'Выйти из пары',exact:true}).click();
+  await page.getByRole('heading',{name:'Создайте пару',exact:true}).waitFor();
+  assert.equal(mutations.at(-1).deleteAll,true);
   assert.deepEqual(errors,[]);
   console.log('PASS: '+width+'px, compact events, exact savings, navigation, empty state, both themes');
   await page.close();
