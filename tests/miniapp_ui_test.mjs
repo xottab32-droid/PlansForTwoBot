@@ -15,18 +15,18 @@ const fixture={state:'ready',me:{id:'1',name:'A'},pair:{id:'test',today:'2027-01
  {id:'2',title:'Отпуск',target:'100000',saved:'110000',version:'2',archived:false},
  {id:'3',title:'Третья цель',target:'50',saved:'0',version:'3',archived:false},
  {id:'4',title:'Архивная цель',target:'100',saved:'5.00',version:'4',archived:true}
-],wishes:[],gifts:[{id:'1',owner_id:'1',title:'Книга',price:'100',url:'https://example.com/book',version:'1',priority:2}]};
+],savingsMonthly:[{month:'2026-12',balance:'100000',net:'100000'},{month:'2027-01',balance:'230000.10',net:'130000.10'}],wishes:[],gifts:[{id:'1',owner_id:'1',title:'Книга',price:'100',url:'https://example.com/book',version:'1',priority:2}]};
 const browser=await chromium.launch({headless:true});
 try{
  for(const width of [320,390,680]){
   const page=await browser.newPage({viewport:{width,height:800},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));
-  let snapshot=structuredClone(fixture);
+  let snapshot=structuredClone(fixture),snapshotRequests=0,snapshotUnavailable=false;
   await page.route('**/*',async route=>{
    const url=route.request().url();
    if(url==='https://miniapp.test/')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
-   if(url==='https://telegram.org/js/telegram-web-app.js')return route.fulfill({contentType:'application/javascript',body:"window.Telegram={WebApp:{initData:'test-only',colorScheme:'dark',ready(){},expand(){},onEvent(name,fn){window.themeCallback=fn}}};"});
-   if(url==='https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp')return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(route.request().postDataJSON().action==='admin_stats'?{state:'admin_stats',stats:{users:5,at:'01.01 00:00',daily:[]}}:snapshot)});
+   if(url==='https://telegram.org/js/telegram-web-app.js')return route.fulfill({contentType:'application/javascript',body:"window.Telegram={WebApp:{initData:'test-only',colorScheme:'dark',ready(){},expand(){},onEvent(name,fn){if(name==='themeChanged')window.themeCallback=fn;if(name==='activated')window.activateCallback=fn}}};"});
+   if(url==='https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp'){const action=route.request().postDataJSON().action;if(!action){snapshotRequests++;if(snapshotUnavailable)return route.fulfill({status:503,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:'{}'})}return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(action==='admin_stats'?{state:'admin_stats',stats:{users:5,at:'01.01 00:00',daily:[]},overview:{health:{},webhook:{configured:true,pending:0},activity:{dau:2},apiMetrics:{requests_today:10},segments:[{id:'all',label:'Все пользователи'}],broadcasts:[]},elapsedMs:5}:action==='admin_broadcast_preview'?{state:'preview',count:3,payload:'signed',signature:'test'}:action==='admin_broadcast_send'?{state:'queued',id:'1',count:3}:snapshot)});}
    return route.abort();
   });
   await page.goto('https://miniapp.test/');
@@ -46,6 +46,18 @@ try{
   assert.equal(await page.locator('.hero').evaluate(n=>getComputedStyle(n).backgroundImage.includes('104, 52, 112')),true);
   await page.evaluate(()=>{window.Telegram.WebApp.colorScheme='light';window.themeCallback()});
   assert.equal(await page.locator('html').getAttribute('data-scheme'),'light');
+  const initial=snapshotRequests;
+  await page.evaluate(()=>window.activateCallback());
+  assert.equal(snapshotRequests,initial);
+  snapshot.members[0].name='Обновлено';
+  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+31000;window.activateCallback()});
+  await page.getByText('Обновлено и Саша',{exact:true}).waitFor();
+  assert.equal(snapshotRequests,initial+1);
+  snapshotUnavailable=true;
+  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+31000;window.activateCallback()});
+  await page.getByText('Не удалось обновить данные. Показана предыдущая версия.',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Обновлено и Саша',{exact:true}).count(),1);
+  snapshotUnavailable=false;
   await page.locator('.home-event').first().click();
   assert.equal(await page.locator('.day.chosen').getAttribute('aria-label'),'02.01.2027, событий: 1');
   assert.ok(await page.getByRole('button',{name:'Изменить',exact:true}).count()>0);
@@ -58,6 +70,12 @@ try{
   assert.match(await page.locator('#content').innerText(),/Третья цель/);
   assert.ok(await page.getByRole('button',{name:'+ Пополнить',exact:true}).count()>0);
   assert.match(await page.locator('.total-saved').innerText(),/230[\s\u00a0]000,1/);
+  assert.equal(await page.getByText('Накопления по месяцам',{exact:true}).count(),1);
+  await page.getByRole('button',{name:'+ Новая цель',exact:true}).click();
+  const beforeDialog=snapshotRequests;
+  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+31000;window.activateCallback()});
+  assert.equal(snapshotRequests,beforeDialog);
+  await page.getByRole('button',{name:'Отмена',exact:true}).click();
   await page.getByRole('button',{name:'Подарки',exact:false}).last().click();
   const gift=page.locator('.card').filter({hasText:'Книга'});
   assert.equal(await gift.locator('.compact-actions button').count(),2);
@@ -70,6 +88,12 @@ try{
   await page.getByRole('button',{name:'Админ-панель',exact:true}).click();
   await page.getByRole('heading',{name:'Пользователи',exact:true}).waitFor();
   assert.match(await page.locator('.admin-metrics').first().innerText(),/Всего\s+5/);
+  assert.equal(await page.getByText('Активность · Mini App',{exact:true}).count(),1);
+  await page.getByRole('button',{name:'Новая текстовая рассылка',exact:true}).click();
+  await page.getByRole('textbox',{name:'Текст рассылки'}).fill('Тестовое сообщение');
+  await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+  await page.getByRole('button',{name:'Отправить 3',exact:true}).click();
+  await page.getByRole('heading',{name:'Пользователи',exact:true}).waitFor();
   await page.getByRole('button',{name:'Назад',exact:true}).click();
   await page.locator('nav button').first().click();
   snapshot={...structuredClone(fixture),goals:[],events:[]};

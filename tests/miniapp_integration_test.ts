@@ -20,10 +20,11 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
   const oldFetch=globalThis.fetch;
   let failNextNotice=false;
   globalThis.fetch=(async(input,init)=>{
+    if(String(input)==='https://api.telegram.org/bot'+token+'/getWebhookInfo')return new Response(JSON.stringify({ok:true,result:{url:'https://example.test/secret',pending_update_count:0}}));
     assertEquals(String(input),'https://api.telegram.org/bot'+token+'/sendMessage');
     calls.push(JSON.parse(String(init?.body)));
     if(failNextNotice){failNextNotice=false;return new Response(JSON.stringify({ok:false,error_code:502}),{status:502})}
-    return new Response(JSON.stringify({ok:true,result:{message_id:1}}),{status:200});
+    return new Response(JSON.stringify({ok:true,result:{message_id:calls.length}}),{status:200});
   }) as typeof fetch;
   try{
     const [a]=await sql`insert into p4t.couples(created_by) values (710001) returning id`;
@@ -63,6 +64,35 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     assertEquals(adminStats.stats.users,5);
     assertEquals(adminStats.stats.couples,2);
     assertEquals(adminStats.stats.daily.length,14);
+    assertEquals(adminStats.overview.webhook.configured,true);
+    assertEquals(adminStats.overview.activity.dau,2);
+    assertEquals(Number(adminStats.overview.activity.hits_today),3);
+    for(const role of ['anon','authenticated','service_role','p4t_app'])for(const table of ['miniapp_activity','miniapp_metrics']){
+      const [grant]=await sql`select has_table_privilege(${role},${'p4t.'+table},'SELECT') as allowed`;
+      assertEquals(grant.allowed,false);
+    }
+    assert(!JSON.stringify(adminStats).includes('example.test'));
+    await call(710001,'admin_broadcast_preview',{segment:'all',text:'test'},403);
+    const preview=await call(710005,'admin_broadcast_preview',{segment:'all',text:'test broadcast'});
+    assertEquals(preview.count,4);
+    assertEquals(calls.at(-1).chat_id,710005);
+    const drift=await call(710005,'admin_broadcast_preview',{segment:'all',text:'audience changes'});
+    await sql`update p4t.users set news=false where tg_id=710004`;
+    await call(710005,'admin_broadcast_send',{payload:drift.payload,signature:drift.signature},409);
+    await sql`update p4t.users set news=true where tg_id=710004`;
+    await call(710005,'admin_broadcast_send',{payload:preview.payload,signature:'0'.repeat(64)},403);
+    const sent=await call(710005,'admin_broadcast_send',{payload:preview.payload,signature:preview.signature});
+    const repeated=await call(710005,'admin_broadcast_send',{payload:preview.payload,signature:preview.signature});
+    assertEquals(sent.id,repeated.id);
+    assertEquals((await sql`select count(*)::int as n from p4t.broadcast_recipients where broadcast_id=${sent.id}`)[0].n,4);
+    await call(710005,'admin_broadcast_cancel',{id:sent.id,confirm:true});
+    assertEquals((await sql`select status from p4t.broadcasts where id=${sent.id}`)[0].status,'canceled');
+    failNextNotice=true;
+    await call(710005,'admin_broadcast_preview',{segment:'all',text:'failed preview'},500);
+    const health=(await call(710005,'admin_stats')).overview.apiMetrics;
+    assertEquals(Number(health.server_errors_today),1);
+    assert(Number(health.client_errors_today)>=3);
+    assert(Number(health.requests_today)>0);
     assert(!JSON.stringify(adminStats).includes('710005'));
     await sql`update p4t.config set value='' where key='admin_ids'`;
     await call(710005,'admin_stats',{},403);
@@ -106,10 +136,20 @@ Deno.test({name:'Mini App API: real database, authorization, retries and silent 
     assert((await sql`select achieved_at from p4t.goals where id=${g.id}`)[0].achieved_at);
     snap=await call(710002,'contribution',{goal:{id:g.id,version:g.version,amount:'-0.01'}});
     g=snap.goals[0];assertEquals(Number(g.saved),100.24);assertEquals(g.history.length,2);
+    assertEquals(snap.savingsMonthly.length,12);assertEquals(Number(snap.savingsMonthly.at(-1).balance),100.24);
+    assertEquals(Number(snap.savingsMonthly.at(-1).net),100.24);
+    // Contributions predating the visible chart carry into its opening balance.
+    await sql`update p4t.contributions set created_at=now()-interval '13 months' where goal_id=${g.id} and amount>0`;
+    snap=await call(710001);g=snap.goals[0];
+    assertEquals(Number(snap.savingsMonthly[0].balance),100.25);
+    assertEquals(Number(snap.savingsMonthly.at(-1).balance),100.24);
+    assertEquals(Number(snap.savingsMonthly.at(-1).net),-0.01);
+    assertEquals(Number((await call(710003)).savingsMonthly.at(-1).balance),0);
     assertEquals((await sql`select achieved_at from p4t.goals where id=${g.id}`)[0].achieved_at,null);
     await call(710001,'delete_goal',{record:{id:g.id,version:g.version,confirm:true}},409);
     snap=await call(710001,'goal_archive',{record:{id:g.id,version:g.version,archived:true}});
     g=snap.goals[0];assertEquals(g.archived,true);assertEquals(g.history.length,2);
+    assertEquals(Number(snap.savingsMonthly.at(-1).balance),0);
     await call(710003,'delete_goal',{record:{id:g.id,version:g.version,confirm:true}},409);
     snap=await call(710001,'delete_goal',{record:{id:g.id,version:g.version,confirm:true}});
     assertEquals(snap.goals.length,0);

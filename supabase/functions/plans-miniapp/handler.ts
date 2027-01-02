@@ -1,6 +1,8 @@
 // Telegram Mini App: authenticated snapshots and scoped mutations. No webhook changes.
 import { db } from '../plans-for-two/db.ts';
 import { collectStats } from '../plans-for-two/admin_stats.ts';
+import { adminOverview, adminBroadcast } from './admin-ops.ts';
+import { recordMiniAppTelemetry } from './telemetry.ts';
 import { verifyInitData } from './auth.ts';
 import { parseEventEdit } from './event-edit.ts';
 import { parseGoalChange } from './goal-change.ts';
@@ -35,6 +37,12 @@ async function readBody(req:Request):Promise<string|null>{
 }
 
 export async function handleMiniApp(req: Request): Promise<Response> {
+  const started=performance.now(),tracking:{id:number|null;usage:boolean}={id:null,usage:false};
+  const response=await handleRequest(req,tracking);
+  if(tracking.id!==null)await recordMiniAppTelemetry(tracking.id,response.status,performance.now()-started,tracking.usage);
+  return response;
+}
+async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}):Promise<Response>{
   const origin = req.headers.get('origin');
   // Public, verified Telegram Serverless origin. Test/staging may override it.
   const allowed = Deno.env.get('MINIAPP_ORIGIN') ?? 'https://app9173280998.tgcloud.ai';
@@ -55,6 +63,7 @@ export async function handleMiniApp(req: Request): Promise<Response> {
     if (!token) return json({error:'not_configured'},503,origin);
     const id = await verifyInitData(input?.initData,token);
     if (!id) return json({error:'unauthorized'},401,origin);
+    tracking.id=id;
 
     const action = input?.action ?? 'snapshot';
     // Never trust a client-supplied user ID or admin flag. Check the existing allowlist
@@ -63,9 +72,18 @@ export async function handleMiniApp(req: Request): Promise<Response> {
     const isAdmin = String(config?.value ?? '').split(',').some((value) => Number(value.trim()) === id);
     if (action === 'admin_stats') {
       if (!isAdmin) return json({error:'forbidden'},403,origin);
-      return json({state:'admin_stats',stats:await collectStats()},200,origin);
+      const started=performance.now();
+      const stats=await collectStats();
+      const overview=await adminOverview();
+      return json({state:'admin_stats',stats,overview,elapsedMs:Math.round(performance.now()-started)},200,origin);
+    }
+    if (['admin_broadcast_preview','admin_broadcast_send','admin_broadcast_cancel'].includes(action)) {
+      if(!isAdmin)return json({error:'forbidden'},403,origin);
+      const result=await adminBroadcast(id,action,input,token);
+      return json(result.body,result.status,origin);
     }
     if (!['snapshot','edit_event','edit_goal','contribution','create_event','create_goal','create_wish','create_gift','edit_wish','wish_status','edit_gift','gift_status','goal_archive','settings','delete_event','delete_goal','delete_wish','delete_gift'].includes(action)) return json({error:'invalid_action'},400,origin);
+    tracking.usage=true;
     const edit = action === 'edit_event' ? parseEventEdit(input.event) : null;
     if (action === 'edit_event' && !edit) return json({error:'invalid_event'},400,origin);
 
@@ -240,16 +258,45 @@ export async function handleMiniApp(req: Request): Promise<Response> {
         }else notification='no_partner';
       }
       const events = await tx`select id::text,kind,title,event_date::text,event_time::text,place,note,yearly,updated_at::text as version,xmin::text as delete_version from p4t.events order by event_date,id`;
-      const goals = await tx`select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.xmin::text as version,
-        coalesce((select sum(c.amount) from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id),0)::text as saved,
-        (select count(*)::int from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id) as operation_count,
-        coalesce((select jsonb_agg(to_jsonb(h) order by h.sort_id desc) from (
-          select c.id as sort_id,c.user_id::text,c.amount::text,c.comment,to_char(c.created_at at time zone ${pair.tz},'DD.MM.YYYY HH24:MI') as local_time
-          from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id order by c.created_at desc,c.id desc limit 20
-        ) h),'[]'::jsonb) as history from p4t.goals g order by g.archived,g.created_at desc`;
+      // One grouped scan of contribution amounts for balances, counts and the
+      // monthly chart; indexed history queries still return only 20 rows per goal.
+      const [goalData] = await tx`with bounds as (
+        select date_trunc('month',${pair.today}::date)::date as current_month,
+          (date_trunc('month',${pair.today}::date)-interval '11 months')::date as first_month
+      ), goal_scope as materialized (
+        select id,couple_id,title,emoji,target,deadline,archived,created_at,xmin::text as version
+        from p4t.goals where couple_id=${me.couple_id}
+      ), by_month as materialized (
+        select c.goal_id,greatest(date_trunc('month',c.created_at at time zone ${pair.tz})::date,b.first_month-1) as month,
+          sum(c.amount) as amount,count(*)::int as n
+        from goal_scope g join p4t.contributions c on c.goal_id=g.id and c.couple_id=g.couple_id cross join bounds b group by 1,2
+      ), totals as (
+        select goal_id,sum(amount) as saved,sum(n)::int as operation_count from by_month group by goal_id
+      ), goal_rows as (
+        select g.id::text,g.title,g.emoji,g.target::text,g.deadline::text,g.archived,g.version,
+          g.created_at as sort_created_at,coalesce(t.saved,0)::text as saved,coalesce(t.operation_count,0) as operation_count,
+          coalesce((select jsonb_agg(to_jsonb(h) order by h.sort_id desc) from (
+            select c.id as sort_id,c.user_id::text,c.amount::text,c.comment,to_char(c.created_at at time zone ${pair.tz},'DD.MM.YYYY HH24:MI') as local_time
+            from p4t.contributions c where c.goal_id=g.id and c.couple_id=g.couple_id order by c.created_at desc,c.id desc limit 20
+          ) h),'[]'::jsonb) as history
+        from goal_scope g left join totals t on t.goal_id=g.id
+      ), months as (
+        select generate_series(first_month,current_month,interval '1 month')::date as month from bounds
+      ), sums as (
+        select bm.month,sum(bm.amount) as amount from by_month bm join goal_scope g on g.id=bm.goal_id where not g.archived group by bm.month
+      ), opening as (
+        select coalesce(sum(amount),0) as balance from sums where month<(select first_month from bounds)
+      ), savings_rows as (
+        select to_char(m.month,'YYYY-MM') as month,
+          (opening.balance+sum(coalesce(s.amount,0)) over(order by m.month))::text as balance,
+          coalesce(s.amount,0)::text as net from months m cross join opening left join sums s on s.month=m.month
+      )
+      select coalesce((select jsonb_agg(to_jsonb(g)-'sort_created_at' order by g.archived,g.sort_created_at desc,g.id) from goal_rows g),'[]'::jsonb) as goals,
+        coalesce((select jsonb_agg(to_jsonb(s) order by s.month) from savings_rows s),'[]'::jsonb) as "savingsMonthly"`;
+      const {goals,savingsMonthly}=goalData;
       const wishes = await tx`select id::text,title,category,note,done_at::text,xmin::text as version from p4t.wishes order by done_at nulls first,created_at desc`;
       const gifts = await tx`select g.id::text,g.owner_id::text,g.title,g.price::text,g.priority,g.note,g.url,g.category,g.occasion,g.received_at::text,g.xmin::text as version,p.status as my_plan,p.xmin::text as plan_version from p4t.gifts g left join p4t.gift_plans p on p.gift_id=g.id and p.couple_id=g.couple_id and p.giver_id=${id} order by g.priority,g.created_at desc`;
-      return {state:'ready',me:{id:me.id,name:me.name,display_name:me.display_name,quiet:me.quiet,news:me.news,widgets:me.widgets,version:me.version},pair,members,events,goals,wishes,gifts,notification};
+      return {state:'ready',me:{id:me.id,name:me.name,display_name:me.display_name,quiet:me.quiet,news:me.news,widgets:me.widgets,version:me.version},pair,members,events,goals,wishes,gifts,savingsMonthly,notification};
     });
     if (snapshot.state === 'event_conflict') return json({error:'event_conflict'},409,origin);
     if (snapshot.state === 'invalid_event') return json({error:'invalid_event'},400,origin);
