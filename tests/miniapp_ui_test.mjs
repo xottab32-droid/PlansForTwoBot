@@ -14,8 +14,8 @@ const fixture={state:'ready',me:{id:'1',name:'A'},pair:{id:'test',today:'2027-01
  {id:'1',title:'Автомобиль',target:'500000.25',saved:'120000.10',emoji:'🚗',version:'1',archived:false},
  {id:'2',title:'Отпуск',target:'100000',saved:'110000',version:'2',archived:false},
  {id:'3',title:'Третья цель',target:'50',saved:'0',version:'3',archived:false},
- {id:'4',title:'Архивная цель',target:'100',saved:'0',version:'4',archived:true}
-],wishes:[],gifts:[]};
+ {id:'4',title:'Архивная цель',target:'100',saved:'5.00',version:'4',archived:true}
+],wishes:[],gifts:[{id:'1',owner_id:'1',title:'Книга',price:'100',url:'https://example.com/book',version:'1',priority:2}]};
 const browser=await chromium.launch({headless:true});
 try{
  for(const width of [320,390,680]){
@@ -26,7 +26,7 @@ try{
    const url=route.request().url();
    if(url==='https://miniapp.test/')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
    if(url==='https://telegram.org/js/telegram-web-app.js')return route.fulfill({contentType:'application/javascript',body:"window.Telegram={WebApp:{initData:'test-only',colorScheme:'dark',ready(){},expand(){},onEvent(name,fn){window.themeCallback=fn}}};"});
-   if(url==='https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp')return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(snapshot)});
+   if(url==='https://ccqbxfspjmlzizzznsuz.supabase.co/functions/v1/plans-miniapp')return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*'},body:JSON.stringify(route.request().postDataJSON().action==='admin_stats'?{state:'admin_stats',stats:{users:5,at:'01.01 00:00',daily:[]}}:snapshot)});
    return route.abort();
   });
   await page.goto('https://miniapp.test/');
@@ -50,10 +50,27 @@ try{
   assert.equal(await page.locator('.day.chosen').getAttribute('aria-label'),'02.01.2027, событий: 1');
   assert.ok(await page.getByRole('button',{name:'Изменить',exact:true}).count()>0);
   assert.ok(await page.getByRole('button',{name:'Удалить',exact:true}).count()>0);
+  const eventActions=page.locator('.compact-actions').first();
+  assert.equal(await eventActions.getByRole('button').count(),2);
+  assert.equal(await eventActions.evaluate(n=>n.children[0].getBoundingClientRect().top===n.children[1].getBoundingClientRect().top),true);
   await page.locator('nav button').first().click();
   await page.locator('.home-heading').last().getByRole('button').click();
   assert.match(await page.locator('#content').innerText(),/Третья цель/);
   assert.ok(await page.getByRole('button',{name:'+ Пополнить',exact:true}).count()>0);
+  assert.match(await page.locator('.total-saved').innerText(),/230[\s\u00a0]000,1/);
+  await page.getByRole('button',{name:'Подарки',exact:false}).last().click();
+  const gift=page.locator('.card').filter({hasText:'Книга'});
+  assert.equal(await gift.locator('.compact-actions button').count(),2);
+  assert.equal(await gift.locator('.compact-actions').evaluate(n=>n.children[0].getBoundingClientRect().top===n.children[1].getBoundingClientRect().top),true);
+  assert.equal(await gift.getByRole('button',{name:'Удалить',exact:true}).count(),1);
+  await page.locator('#settings').click();
+  assert.equal(await page.getByRole('button',{name:'Админ-панель',exact:true}).count(),0);
+  snapshot.isAdmin=true;
+  await page.locator('#refresh').click();
+  await page.getByRole('button',{name:'Админ-панель',exact:true}).click();
+  await page.getByRole('heading',{name:'Пользователи',exact:true}).waitFor();
+  assert.match(await page.locator('.admin-metrics').first().innerText(),/Всего\s+5/);
+  await page.getByRole('button',{name:'Назад',exact:true}).click();
   await page.locator('nav button').first().click();
   snapshot={...structuredClone(fixture),goals:[],events:[]};
   await page.locator('#refresh').click();

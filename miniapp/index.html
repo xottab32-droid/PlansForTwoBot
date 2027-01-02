@@ -13,6 +13,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}button{font:inherit;color:inherit;cursor:pointer}header,main{max-width:680px;margin:auto;padding:16px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:max(18px,env(safe-area-inset-top))}header strong{font-size:19px}main{padding-bottom:calc(100px + env(safe-area-inset-bottom));display:grid;gap:12px}h1,h2,p{margin:0}h1{font-size:27px;line-height:1.2}h2{font-size:17px}p,small{color:var(--muted)}.card{padding:16px;border-radius:20px;background:var(--panel);display:grid;gap:8px}.hero{text-align:center;padding:25px 16px}.heart{font-size:36px;color:var(--accent)}.big{font-size:36px;font-weight:750;line-height:1.1}.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{border:0;text-align:left;min-height:100px}.tile strong{font-size:18px}.bar{height:8px;border-radius:20px;background:var(--bg);overflow:hidden}.bar div{height:100%;background:var(--accent);border-radius:20px}.tag{font-size:12px;font-weight:600;color:var(--muted)}.action{border:0;border-radius:12px;background:var(--accent);color:var(--on-accent);padding:10px 14px}.iconbtn{border:0;background:var(--panel);border-radius:12px;padding:8px 12px}.row{display:flex;justify-content:space-between;gap:8px;align-items:center}.tabs{display:flex;gap:8px}.tabs button{flex:1}.tabs .selected{background:var(--accent);color:var(--on-accent)}nav{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top:1px solid color-mix(in srgb,var(--muted) 20%,transparent);display:flex;justify-content:center;padding:7px 3px calc(7px + env(safe-area-inset-bottom));z-index:5}nav button{min-width:0;width:20%;max-width:136px;display:grid;justify-items:center;gap:2px;background:none;border:0;color:var(--muted);font-size:11px;padding:6px 1px}nav button span{font-size:22px}nav button[aria-current=page]{color:var(--accent);font-weight:750}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.5;cursor:default}
 
 .calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.calendar small{padding:4px 0}.day{position:relative;min-height:42px;border:0;border-radius:10px;background:transparent;padding:4px 0 11px}.day.today{outline:1px solid var(--accent)}.day.chosen{background:var(--accent);color:var(--on-accent)}.day.has-events:after{content:'';position:absolute;bottom:5px;left:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:currentColor}dialog{border:0;border-radius:20px;padding:18px;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--panel);color:var(--text)}dialog::backdrop{background:#0007}dialog form,dialog label{display:grid;gap:6px}dialog form{gap:12px}dialog input,dialog textarea,dialog select{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--muted);border-radius:10px;padding:10px}.danger{color:#d84c52}.danger:focus-visible{outline-color:#d84c52}dialog input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}dialog textarea{min-height:80px;resize:vertical}.form-error{color:var(--text);font-size:14px}.form-actions{display:flex;gap:8px;justify-content:flex-end}
+.compact-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:7px}.compact-actions button{min-width:0;min-height:44px;font-size:13px;padding:8px 4px;line-height:1.2}.total-saved{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 13px}.total-saved strong{font-size:18px}.admin-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.admin-metrics .card{min-width:0}.admin-metrics strong{font-size:21px}.admin-chart{display:grid;gap:6px}.admin-chart .row{font-size:12px}.admin-chart .bar{flex:1}
 
 /* Android CoupleWidget defaults: #683470 → #304F8D, white text, #FF9ABA icons.
    Keep the same gradient and corner radius, with accessible light/dark surroundings. */
@@ -61,9 +62,15 @@ function card(...children){const n=el('section','card');n.append(...children);re
 function btn(label,fn,cls='iconbtn'){const b=el('button',cls,label);b.type='button';b.addEventListener('click',fn);return b}
 function title(value){return el('h1','',value)}
 function empty(value){return card(el('p','',value))}
-function go(p){page=p;render();window.scrollTo(0,0)}
+function go(p){if(page==='admin'&&loading){adminRequest++;loading=false}if(p!=='admin'){adminStats=null;adminError=''}page=p;render();window.scrollTo(0,0)}
 function date(value){if(!value)return 'Без даты';const [y,m,d]=String(value).slice(0,10).split('-');return [d,m,y].join('.')}
 function money(value){return new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(Number(value)||0)+' '+(data?.pair?.currency||'₽')}
+function totalSaved(){
+  // Balances are decimal strings from PostgreSQL; add exact minor units.
+  const cents=data.goals.filter(g=>!g.archived).reduce((sum,g)=>{const [whole,fraction='']=String(g.saved).split('.');const sign=whole.startsWith('-')?-1n:1n;return sum+sign*(BigInt(whole.replace(/^-/,'')||'0')*100n+BigInt(fraction.padEnd(2,'0').slice(0,2)))},0n);
+  const abs=cents<0n?-cents:cents, fraction=String(abs%100n).padStart(2,'0').replace(/0$/,'');
+  return (cents<0n?'−':'')+new Intl.NumberFormat('ru-RU').format(abs/100n)+(fraction&&abs%100n!==0n?','+fraction:'')+' '+(data.pair.currency||'₽');
+}
 function days(a,b){return Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000)}
 function occurrence(e){const today=data.pair.today;if(!e.yearly||e.event_date>=today)return e.event_date;const [y,m,d]=e.event_date.split('-').map(Number);let year=Number(today.slice(0,4));const next=(yr)=>new Date(Date.UTC(yr,m-1,Math.min(d,new Date(Date.UTC(yr,m,0)).getUTCDate()))).toISOString().slice(0,10);return next(year)<today?next(year+1):next(year)}
 function upcoming(){return data.events.map(e=>({...e,next:occurrence(e)})).filter(e=>e.next>=data.pair.today).sort((a,b)=>a.next.localeCompare(b.next))}
@@ -203,7 +210,7 @@ function homeGoalCard(g){
   bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Накопления: '+g.title);bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(pct));bar.setAttribute('aria-valuetext',money(saved/100)+' из '+money(target/100));
   n.append(head,amount,bar,el('p','',complete?'✓ Цель достигнута · осталось '+money(0):'Осталось '+money(remaining/100)));return n;
 }
-function eventCard(e){const parts=[el('h2','',e.title),el('p','',date(e.next||e.event_date)+(e.event_time?' · '+e.event_time.slice(0,5):'')+(e.yearly?' · ежегодно':''))];if(e.place)parts.push(el('small','',e.place));if(e.note)parts.push(el('p','',e.note));if(e.version)parts.push(btn('Изменить',()=>editEvent(e)));if(e.delete_version)parts.push(deleteButton('delete_event',{...e,version:e.delete_version},'Удалить событие?'));return card(...parts)}
+function eventCard(e){const parts=[el('h2','',e.title),el('p','',date(e.next||e.event_date)+(e.event_time?' · '+e.event_time.slice(0,5):'')+(e.yearly?' · ежегодно':''))];if(e.place)parts.push(el('small','',e.place));if(e.note)parts.push(el('p','',e.note));const actions=el('div','compact-actions');if(e.version)actions.append(btn('Изменить',()=>editEvent(e)));if(e.delete_version)actions.append(deleteButton('delete_event',{...e,version:e.delete_version},'Удалить событие?'));if(actions.childElementCount)parts.push(actions);return card(...parts)}
 function changeGoal(g,type,sign=1){
   if(loading||!g.version)return;
   const dialog=el('dialog'),form=el('form'),status=el('p','form-error'),fields={};
@@ -271,9 +278,11 @@ function wishCard(w){
 }
 function giftCard(g){
   const own=g.owner_id===data.me.id;
-  const n=card(el('h2','',g.title),el('p','',g.price?money(g.price):'Цена не указана'),el('small','',g.received_at?'Получено':({1:'🔥 Очень хочу',2:'🙂 Хочу',3:'Было бы неплохо'}[g.priority]||'')),el('p','',g.note||''),...giftLink(g));
-  if(!g.version)return n;
-  if(own){if(!g.received_at)n.append(btn('Изменить',()=>createRecord('edit_gift',g)));n.append(deleteButton('delete_gift',g,'Удалить своё желание из списка?'));return n}
+  const n=card(el('h2','',g.title),el('p','',g.price?money(g.price):'Цена не указана'),el('small','',g.received_at?'Получено':({1:'🔥 Очень хочу',2:'🙂 Хочу',3:'Было бы неплохо'}[g.priority]||'')),el('p','',g.note||''));
+  const links=giftLink(g);
+  if(!g.version){n.append(...links);return n}
+  if(own){const actions=el('div','compact-actions');actions.append(...links);if(!g.received_at)actions.append(btn('Изменить',()=>createRecord('edit_gift',g)));if(actions.childElementCount)n.append(actions);n.append(deleteButton('delete_gift',g,'Удалить своё желание из списка?'));return n}
+  n.append(...links);
   if(g.received_at)return n;
   const state=g.my_plan;
   if(state)n.append(el('small','','🤫 Только тебе видно: '+({picked:'Выбрал',bought:'Купил'}[state]||'')));
@@ -337,18 +346,39 @@ function settingsForm(scope){
   dialog.showModal();
 }
 function giftLink(g){if(!g.url)return [];try{const u=new URL(g.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return [];return [btn('Открыть ссылку',()=>tg?.openLink(u.href))]}catch{return []}}
+function cardTotal(){const n=card(el('div','','Всего накоплено:'),el('strong','',totalSaved()));n.classList.add('total-saved');n.setAttribute('aria-label','Всего накоплено по активным целям');return n}
+let adminStats=null,adminError='',adminRequest=0;
+async function openAdmin(){
+  if(!data?.isAdmin||loading)return;
+  const request=++adminRequest;page='admin';adminStats=null;adminError='';loading=true;render();window.scrollTo(0,0);
+  try{const response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,action:'admin_stats'}),cache:'no-store',credentials:'omit',redirect:'error'});if(request!==adminRequest)return;if(response.status===403){data.isAdmin=false;throw new Error('Доступ к админ-панели закрыт.')}if(response.status===401)throw new Error('Сессия истекла. Открой Mini App заново.');if(!response.ok)throw new Error('Не удалось получить статистику.');const result=await response.json();if(result.state!=='admin_stats'||!result.stats)throw new Error('Не удалось получить статистику.');adminStats=result.stats;}catch(e){if(request===adminRequest)adminError=e.message||'Ошибка загрузки';}finally{if(request===adminRequest){loading=false;render()}}
+}
+function adminPanel(){
+  root.append(title('Админ-панель'),btn('Назад',()=>go(data.state==='ready'?'settings':'home')));
+  if(adminError){root.append(empty(adminError));return}if(!adminStats){root.append(empty('Загружаем статистику…'));return}
+  const s=adminStats,number=n=>new Intl.NumberFormat('ru-RU').format(Number(n)||0),metrics=(heading,items)=>{root.append(el('h2','',heading));const grid=el('div','admin-metrics');for(const [label,key] of items)grid.append(card(el('small','',label),el('strong','',number(s[key]))));root.append(grid)};
+  root.append(empty('Обезличенная статистика · '+s.at+' UTC'));
+  metrics('Пользователи',[['Всего','users'],['Новые за 24 ч','u_new1'],['Новые за 7 дней','u_new7'],['Новые за 30 дней','u_new30'],['Заблокировали бота','blocked'],['Отключили новости','news_off']]);
+  metrics('Пары',[['Всего','couples'],['Полные','c_full'],['Ждут партнёра','c_wait'],['Распались','c_empty'],['Активные за 7 дней','c_act7'],['Неактивные 30+ дней','c_lost']]);
+  metrics('Активность',[['Сегодня','dau'],['За 7 дней','wau'],['За 30 дней','mau'],['Действий сегодня','hits_today'],['Действий за 7 дней','hits7'],['Вернулись через неделю','ret7']]);
+  const daily=Array.isArray(s.daily)?s.daily:[],max=Math.max(1,...daily.map(d=>Number(d[1])||0)),chart=card(el('h2','','Активные пользователи · 14 дней'));chart.classList.add('admin-chart');for(const [day,count] of daily){const row=el('div','row'),bar=el('div','bar'),fill=el('div');fill.style.width=Math.max(0,Math.min(100,Number(count)/max*100))+'%';bar.append(fill);row.append(el('span','',day),bar,el('span','',number(count)));chart.append(row)}root.append(chart);
+  metrics('Функции',[['События','n_events'],['Цели','n_goals'],['Достигнутые цели','n_goals_done'],['Операции накоплений','n_contr'],['Места','n_wishes'],['Желания','n_gifts'],['Подарено','n_gifts_given'],['Напоминания за 7 дней','reminders7']]);
+  root.append(card(el('h2','','Рассылки'),el('p','','Создание, подтверждение и история рассылок доступны через /admin в боте.'),btn('Открыть бота',()=>tg?.openTelegramLink('https://t.me/PlansForTwoBot'))));
+}
 function render(){
   root.replaceChildren();nav.replaceChildren();refresh.disabled=loading;
+  if(page==='admin'&&data){if(data.isAdmin||adminError){adminPanel();return}page='home'}
   if(!data||data.state!=='ready'){
     if(loading)root.append(empty('Загружаем ваши планы…'));
     else if(error)root.append(card(el('h2','','Не удалось открыть приложение'),el('p','',error),btn('Повторить',load,'action')));
     else root.append(card(el('h2','','Создайте пару'),el('p','','Откройте бота, зарегистрируйтесь и создайте пару или присоединитесь к партнёру.'),btn('Открыть бота',()=>tg?.openTelegramLink('https://t.me/PlansForTwoBot'),'action')));
+    if(data?.isAdmin&&!loading)root.append(btn('Админ-панель',openAdmin));
     return;
   }
   for(const [key,icon,label] of sections){const b=btn('',()=>go(key),'');b.append(el('span','',icon),el('div','',label));if(page===key)b.setAttribute('aria-current','page');nav.append(b)}
   if(error)root.append(empty(error));
   if(data.notification==='queued')root.append(empty('Изменения сохранены. Уведомление партнёру поставлено в очередь.'));
-  if(page==='settings'){root.append(title('Настройки'),card(el('h2','','Личные'),el('p','',data.me.name),btn('Изменить личные настройки',()=>settingsForm('personal'),'action')),card(el('h2','','Для пары'),el('p','',data.pair.currency+' · '+data.pair.tz),btn('Изменить настройки пары',()=>settingsForm('pair'),'action')),card(btn('Поддержка',()=>tg?.openTelegramLink('https://t.me/KucherAgent')),btn('Открыть бота',()=>tg?.openTelegramLink('https://t.me/PlansForTwoBot'))));return}
+  if(page==='settings'){root.append(title('Настройки'),card(el('h2','','Личные'),el('p','',data.me.name),btn('Изменить личные настройки',()=>settingsForm('personal'),'action')),card(el('h2','','Для пары'),el('p','',data.pair.currency+' · '+data.pair.tz),btn('Изменить настройки пары',()=>settingsForm('pair'),'action')),card(btn('Поддержка',()=>tg?.openTelegramLink('https://t.me/KucherAgent')),btn('Открыть бота',()=>tg?.openTelegramLink('https://t.me/PlansForTwoBot'))));if(data.isAdmin)root.append(card(btn('Админ-панель',openAdmin,'action')));return}
   if(page==='home'){
     const rel=data.events.filter(e=>e.kind==='relationship'&&e.event_date<=data.pair.today).sort((a,b)=>a.event_date.localeCompare(b.event_date))[0];
     const hero=el('section','card hero widget-surface'),heart=el('span','heart','♥'),details=el('div','hero-details');
@@ -364,12 +394,12 @@ function render(){
     if(goals.length)root.append(...goals.slice(0,2).map(homeGoalCard));
     else root.append(el('p','card home-empty','Пока нет активных целей'));
   }else if(page==='events'){const next=upcoming(),past=data.events.filter(e=>!e.yearly&&e.event_date<data.pair.today).slice().reverse();root.append(title('Календарь'),btn('+ Добавить событие',()=>createRecord('create_event'),'action'),...calendar(),el('h2','','Предстоящие'),...(next.length?next.map(eventCard):[empty('Нет предстоящих событий')]));if(past.length)root.append(el('h2','','Прошедшие'),...past.map(eventCard));}
-  else if(page==='goals'){root.append(title('Наши цели'),btn('+ Новая цель',()=>createRecord('create_goal'),'action'),...(data.goals.length?data.goals.map(goalCard):[empty('Пока нет целей')]));}
+  else if(page==='goals'){root.append(title('Наши цели'),cardTotal(),btn('+ Новая цель',()=>createRecord('create_goal'),'action'),...(data.goals.length?data.goals.map(goalCard):[empty('Пока нет целей')]));}
   else if(page==='wishes'){root.append(title('Хочу сходить'),btn('+ Добавить место',()=>createRecord('create_wish'),'action'),...(data.wishes.length?data.wishes.map(wishCard):[empty('Пока нет мест')]));}
   else if(page==='gifts'){root.append(title('Желания и подарки'));const tabs=el('div','tabs');for(const [id,label] of [['mine','Мои'],['partner','Партнёра']])tabs.append(btn(label,()=>{giftTab=id;render()},'iconbtn'+(giftTab===id?' selected':'')));root.append(tabs);if(giftTab==='mine')root.append(btn('+ Моё желание',()=>createRecord('create_gift'),'action'));const gifts=data.gifts.filter(g=>(g.owner_id===data.me.id)===(giftTab==='mine'));root.append(...(gifts.length?gifts.map(giftCard):[empty('В этом списке пока ничего нет')]));}
   if(page!=='home')root.append(el('small','','Часть действий доступна в боте.'));
 }
 async function load(){if(loading)return;error='';if(!tg?.initData){data=null;error='Запусти Mini App из Telegram.';render();return}loading=true;render();try{const res=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData}),cache:'no-store',credentials:'omit',redirect:'error'});if(!res.ok){if(res.status===401)throw new Error('Сессия истекла. Закрой Mini App и открой снова.');throw new Error('Сервис временно недоступен.')}const value=await res.json();if(!['ready','no_pair'].includes(value.state))throw new Error('Не удалось получить данные.');data=value;}catch(e){data=null;error=e.message||'Проверь подключение к интернету.'}finally{loading=false;render()}}
-document.querySelector('#settings').addEventListener('click',()=>{if(!loading&&data?.state==='ready')go('settings')});refresh.addEventListener('click',load);load();
+document.querySelector('#settings').addEventListener('click',()=>{if(!loading&&data?.state==='ready')go('settings')});refresh.addEventListener('click',()=>page==='admin'&&data?.isAdmin?openAdmin():load());load();
 </script>
 </body></html>
