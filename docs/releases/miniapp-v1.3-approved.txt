@@ -1,0 +1,1 @@
+Owner approved v1.3 deployment on 2027-01-02. PR #10 passed five CI jobs. Telemetry migration applied, API v3 active. Publish only verified Mini App static files; no webhook or handlers. One-time trigger.

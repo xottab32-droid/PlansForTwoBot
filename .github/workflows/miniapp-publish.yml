@@ -1,5 +1,8 @@
 name: Publish Mini App static files
 on:
+  push:
+    branches: [main]
+    paths: ['docs/releases/miniapp-v1.3-approved.txt']
   workflow_dispatch:
     inputs:
       publish:
@@ -13,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && inputs.publish
+    if: github.ref == 'refs/heads/main' && (inputs.publish || (github.event_name == 'push' && github.event.head_commit.message == 'Publish approved Mini App v1.3'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: miniapp-production
@@ -51,6 +54,16 @@ jobs:
           mkdir -p tgcloud
           cli="$RUNNER_TEMP/tgcloud-cli/node_modules/.bin/tgcloud"
           "$cli" fetch
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            test "$(git hash-object miniapp/index.html)" = "a75cdcc8a65f7d40dbb59fa70ccb683d69ceb550"
+            curl -fsS --compressed --max-time 20 https://app9173280998.tgcloud.ai/ -o "$RUNNER_TEMP/previous-index.html"
+            old_hash=$(git hash-object "$RUNNER_TEMP/previous-index.html")
+            if [[ "$old_hash" != "a413e731fd379bf9243765f0644c17c58c0a2e63" && "$old_hash" != "a75cdcc8a65f7d40dbb59fa70ccb683d69ceb550" ]]; then
+              echo "::error::Existing site differs from the verified previous or intended release."
+              exit 1
+            fi
+            echo "Previous public entry file verified."
+          fi
           "$cli" push miniapp/
           echo "Mini App origin: https://app9173280998.tgcloud.ai" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify hosted entry file
