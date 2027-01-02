@@ -19,9 +19,9 @@
 
 ## Mini App и Android-виджеты
 
-- **Mini App:** отдельный интерфейс внутри Telegram с общими данными пары, ближайшими событиями и финансовыми целями. Интерфейс размещён в Telegram Serverless, API — в Supabase Edge Function `plans-miniapp`.
+- **Mini App:** отдельный интерфейс внутри Telegram с общими данными пары, ближайшими событиями и финансовыми целями. В процессе переноса интерфейса с Telegram Serverless на GitHub Pages (старый адрес остаётся до переключения в BotFather), API — в Supabase Edge Function `plans-miniapp`.
 - **Android-виджеты:** ближайшее свидание, важное событие и количество дней вместе на домашнем экране. Привязка к аккаунту Telegram и обновление данных через `plans-widget`.
-- Все интерфейсы используют одну базу PostgreSQL; отдельной базы в Telegram Serverless нет.
+- Все интерфейсы используют одну базу PostgreSQL; статический хостинг не хранит данные пользователей.
 
 ## Mini App v1.3
 
@@ -105,10 +105,10 @@
 
 ## Как это устроено
 
-Vercel не используется. Серверная логика и база находятся в Supabase, интерфейс Mini App — в Telegram Serverless. Исходный код хранится в GitHub.
+Vercel не используется. Серверная логика и база находятся в Supabase. Для независимого статического хостинга подготовлен GitHub Pages; Telegram Serverless больше не используется для новых публикаций. Исходный код хранится в GitHub.
 
 ```text
-Telegram Mini App (Telegram Serverless) ──▶ plans-miniapp ──▶ PostgreSQL (p4t)
+Telegram Mini App (GitHub Pages после переключения) ──▶ plans-miniapp ──▶ PostgreSQL (p4t)
 Android-виджеты ───────────────────────────▶ plans-widget ───▶ PostgreSQL (p4t)
 ```
 
@@ -219,7 +219,7 @@ tests/ci_cron_stub.sql                     заглушка планировщи
 
 Если в описании и ссылках должен быть другой username бота, задай переменную окружения `BOT_USERNAME`.
 
-Эти шаги описывают запуск основного бота. Для Mini App дополнительно требуется развёртывание `plans-miniapp`, публикация клиентского интерфейса в Telegram Serverless и настройка ссылки через BotFather. Для Android-виджетов требуется отдельный API `plans-widget` и клиентское приложение.
+Эти шаги описывают запуск основного бота. Для Mini App дополнительно требуется развёртывание `plans-miniapp`, публикация клиентского интерфейса в GitHub Pages и настройка ссылки через BotFather. Для Android-виджетов требуется отдельный API `plans-widget` и клиентское приложение.
 
 ## Тесты
 

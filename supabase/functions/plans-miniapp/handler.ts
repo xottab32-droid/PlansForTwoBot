@@ -44,9 +44,13 @@ export async function handleMiniApp(req: Request): Promise<Response> {
 }
 async function handleRequest(req:Request,tracking:{id:number|null;usage:boolean}):Promise<Response>{
   const origin = req.headers.get('origin');
-  // Public, verified Telegram Serverless origin. Test/staging may override it.
-  const allowed = Deno.env.get('MINIAPP_ORIGIN') ?? 'https://app9173280998.tgcloud.ai';
-  if (!allowed || !origin || origin !== allowed) return json({error:'origin_not_allowed'},403,null);
+  // Two explicit production origins during the hosting migration. A custom
+  // test/staging override stays isolated; the old production override remains compatible.
+  const legacyOrigin='https://app9173280998.tgcloud.ai';
+  const pagesOrigin='https://xottab32-droid.github.io';
+  const override=Deno.env.get('MINIAPP_ORIGIN');
+  const allowed=override===undefined||override===legacyOrigin?[legacyOrigin,pagesOrigin]:[override];
+  if (!origin || !allowed.includes(origin)) return json({error:'origin_not_allowed'},403,null);
   if (req.method === 'OPTIONS') return new Response(null,{status:204,headers:{
     'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'POST, OPTIONS',
     'Access-Control-Allow-Headers':'Content-Type','Vary':'Origin','Cache-Control':'no-store'
