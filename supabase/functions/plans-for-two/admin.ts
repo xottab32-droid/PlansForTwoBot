@@ -71,12 +71,6 @@ export function statsText(s: Record<string, any>) {
     '🪜 <b>Воронка</b>',
     `   запустили ${f(s.users)} → в паре ${f(s.u_paired)} (${pct(s.u_paired, s.users)}%) → полная пара ${f(s.u_full)} (${pct(s.u_full, s.users)}%) → есть записи ${f(s.u_content)} (${pct(s.u_content, s.users)}%)`,
     '',
-    `🧩 <b>Функции</b> (доля пар из ${f(s.c_live)})`,
-    `   📅 события ${pct(s.f_ev, s.c_live)}% · 🎯 цели ${pct(s.f_goal, s.c_live)}% · 💰 пополнения ${pct(s.f_contr, s.c_live)}% · 📍 «хочу сходить» ${pct(s.f_wish, s.c_live)}% · 🎁 желания ${pct(s.f_gift, s.c_live)}%`,
-    `   всего: событий ${f(s.n_events)} (+${f(s.n_events_new7)} за 7 дн.) · целей ${f(s.n_goals)} (достигнуто ${f(s.n_goals_done)})`,
-    `   операций по целям ${f(s.n_contr)} (+${f(s.n_contr_new7)} за 7 дн.) · мест ${f(s.n_wishes)} (посетили ${f(s.n_wishes_done)}) · связей цель/место → событие ${f(s.n_linked)} · желаний ${f(s.n_gifts)} (подарено через бота ${f(s.n_gifts_given)})`,
-    `   напоминаний отправлено за 7 дн.: ${f(s.reminders7)}`,
-    '',
     '⚙️ <b>Прочее</b>',
     `   заблокировали бота ${f(s.blocked)} · отписались от новостей ${f(s.news_off)} · выключили карточки ${f(s.widgets_off)} · без звука ${f(s.quiet)}`,
   ];

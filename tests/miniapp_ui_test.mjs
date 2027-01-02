@@ -11,8 +11,8 @@ const fixture={state:'ready',me:{id:'1',name:'A'},pair:{id:'test',today:'2027-01
  {id:'3',kind:'important',title:'Важная встреча',event_date:'2027-01-03',version:'v',delete_version:'3'},
  {id:'4',kind:'trip',title:'Поездка',event_date:'2027-01-04',version:'v',delete_version:'4'}
 ],goals:[
- {id:'1',title:'Автомобиль',target:'500000.25',saved:'120000.10',emoji:'🚗',version:'1',archived:false},
- {id:'2',title:'Отпуск',target:'100000',saved:'110000',version:'2',archived:false},
+ {id:'1',title:'Автомобиль',target:'500000.25',saved:'120000.10',savingsMonthly:[{month:'2026-12',balance:'100000',net:'100000'},{month:'2027-01',balance:'120000.10',net:'20000.10'}],emoji:'🚗',version:'1',archived:false},
+ {id:'2',title:'Отпуск',target:'100000',saved:'110000',savingsMonthly:[{month:'2027-01',balance:'110000',net:'110000'}],version:'2',archived:false},
  {id:'3',title:'Третья цель',target:'50',saved:'0',version:'3',archived:false},
  {id:'4',title:'Архивная цель',target:'100',saved:'5.00',version:'4',archived:true}
 ],savingsMonthly:[{month:'2026-12',balance:'100000',net:'100000'},{month:'2027-01',balance:'230000.10',net:'130000.10'}],wishes:[],gifts:[{id:'1',owner_id:'1',title:'Книга',price:'100',url:'https://example.com/book',version:'1',priority:2}]};
@@ -70,7 +70,16 @@ try{
   assert.match(await page.locator('#content').innerText(),/Третья цель/);
   assert.ok(await page.getByRole('button',{name:'+ Пополнить',exact:true}).count()>0);
   assert.match(await page.locator('.total-saved').innerText(),/230[\s\u00a0]000,1/);
-  assert.equal(await page.getByText('Накопления по месяцам',{exact:true}).count(),1);
+  assert.equal(await page.getByRole('heading',{name:'Накопления по месяцам',exact:true}).count(),1);
+  const monthly=page.locator('details.goal-monthly');
+  assert.equal(await monthly.count(),2);
+  assert.equal(await page.locator('details.goal-monthly[open]').count(),0);
+  await monthly.first().locator('summary').click();
+  assert.equal(await monthly.first().getAttribute('open'),'');
+  assert.match(await monthly.first().innerText(),/120[\s\u00a0]000,1/);
+  assert.equal(await monthly.nth(1).getAttribute('open'),null);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await monthly.first().locator('summary').click();
   await page.getByRole('button',{name:'+ Новая цель',exact:true}).click();
   const beforeDialog=snapshotRequests;
   await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+31000;window.activateCallback()});
@@ -89,6 +98,7 @@ try{
   await page.getByRole('heading',{name:'Пользователи',exact:true}).waitFor();
   assert.match(await page.locator('.admin-metrics').first().innerText(),/Всего\s+5/);
   assert.equal(await page.getByText('Активность · Mini App',{exact:true}).count(),1);
+  assert.equal(await page.getByRole('heading',{name:'Функции',exact:true}).count(),0);
   await page.getByRole('button',{name:'Новая текстовая рассылка',exact:true}).click();
   await page.getByRole('textbox',{name:'Текст рассылки'}).fill('Тестовое сообщение');
   await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
